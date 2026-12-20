@@ -7,6 +7,8 @@ import mcjty.lostcities.varia.TimedCache;
 import mcjty.lostcities.varia.Tools;
 import mcjty.lostcities.worldgen.ChunkHeightmap;
 import mcjty.lostcities.worldgen.IDimensionInfo;
+import mcjty.lostcities.worldgen.district.DistrictPlanner;
+import mcjty.lostcities.worldgen.district.DistrictRules;
 import mcjty.lostcities.worldgen.lost.cityassets.*;
 import mcjty.lostcities.worldgen.lost.regassets.data.PredefinedBuilding;
 import mcjty.lostcities.worldgen.lost.regassets.data.PredefinedStreet;
@@ -250,6 +252,14 @@ public class City {
     }
 
     private static CityStyle getCityStyleInt(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
+        // 从同一入口为单栋、多区块和道路提供分区风格，未命中时完整沿用原路径。
+        DistrictPlanner districts = DistrictPlanner.get(provider, profile);
+        if (districts != null) {
+            CityStyle selected = districts.style(coord);
+            if (selected != null) {
+                return selected;
+            }
+        }
         List<Pair<Float, String>> styles = new ArrayList<>();
         int chunkX = coord.chunkX();
         int chunkZ = coord.chunkZ();
@@ -301,8 +311,43 @@ public class City {
         return AssetRegistries.CITYSTYLES.get(provider.getWorld(), cityStyleName);
     }
 
-    public static float getCityFactor(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
+    /** 复用原半径遍历，保持原先的坐标顺序和浮点累加，避免改变建城阈值和楼层。 */
+    public static float collectCenters(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile,
+                                       DistrictRules.Accumulator accumulator) {
         ResourceKey<Level> type = provider.getType();
+        int chunkX = coord.chunkX();
+        int chunkZ = coord.chunkZ();
+        float factor = 0;
+        // 半径单位是方块，向上取整求候选区块范围。
+        int offset = (profile.CITY_MAXRADIUS + 15) / 16;
+        for (int cx = chunkX - offset; cx <= chunkX + offset; cx++) {
+            for (int cz = chunkZ - offset; cz <= chunkZ + offset; cz++) {
+                ChunkCoord c = new ChunkCoord(type, cx, cz);
+                // 球内外预设不能互相贡献影响力。
+                if (BuildingInfo.getProfile(c, provider) != profile || !isCityCenter(c, provider)) {
+                    continue;
+                }
+                float radius = getCityRadius(c, provider);
+                // 相对坐标换算为格，负坐标与正坐标使用相同距离。
+                int dx = (cx - chunkX) * 16;
+                int dz = (cz - chunkZ) * 16;
+                float sqdist = dx * dx + dz * dz;
+                if (sqdist < radius * radius) {
+                    float dist = (float) Math.sqrt(sqdist);
+                    float weight = (radius - dist) / radius;
+                    factor += weight;
+                    // 关闭分区时不分配累加器，也不改变中心随机数。
+                    if (accumulator != null) {
+                        accumulator.accept(cx, cz, radius, dist, weight);
+                    }
+                }
+            }
+        }
+        return factor;
+    }
+
+    /** 保持原版强制位置、地形、倍率和截断的优先级。 */
+    public static float getCityFactor(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
         // If we have a predefined building here we force a high city factor
 
         PredefinedBuilding predefinedBuilding = getPredefinedBuildingAtTopLeft(provider.getWorld(), coord);
@@ -335,24 +380,9 @@ public class City {
                     profile.CITY_PERLIN_SCALE, profile.CITY_PERLIN_OFFSET, profile.CITY_PERLIN_INNERSCALE);
             factor = rarityMap.getCityFactor(chunkX, chunkZ);
         } else {
-            int offset = (profile.CITY_MAXRADIUS + 15) / 16;
-            for (int cx = chunkX - offset; cx <= chunkX + offset; cx++) {
-                for (int cz = chunkZ - offset; cz <= chunkZ + offset; cz++) {
-                    ChunkCoord c = new ChunkCoord(type, cx, cz);
-                    LostCityProfile pro = BuildingInfo.getProfile(c, provider);
-                    // Only count cities that are in the same 'profile' as this one
-                    if (pro == profile) {
-                        if (isCityCenter(c, provider)) {
-                            float radius = getCityRadius(c, provider);
-                            float sqdist = (cx * 16 - (chunkX << 4)) * (cx * 16 - (chunkX << 4)) + (cz * 16 - (chunkZ << 4)) * (cz * 16 - (chunkZ << 4));
-                            if (sqdist < radius * radius) {
-                                float dist = (float) Math.sqrt(sqdist);
-                                factor += (radius - dist) / radius;
-                            }
-                        }
-                    }
-                }
-            }
+            // 重用未截断的几何合力，后续筛选仍按 LC 原逻辑执行。
+            DistrictPlanner districts = DistrictPlanner.get(provider, profile);
+            factor = districts == null ? collectCenters(coord, provider, profile, null) : districts.sample(coord).sum();
         }
 
         if (factor > 0.0001 && provider.getWorld() != null) {

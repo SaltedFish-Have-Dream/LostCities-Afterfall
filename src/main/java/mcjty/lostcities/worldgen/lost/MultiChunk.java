@@ -9,6 +9,7 @@ import mcjty.lostcities.varia.Counter;
 import mcjty.lostcities.varia.TimedCache;
 import mcjty.lostcities.varia.Tools;
 import mcjty.lostcities.worldgen.IDimensionInfo;
+import mcjty.lostcities.worldgen.district.DistrictPlanner;
 import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import mcjty.lostcities.worldgen.lost.cityassets.Building;
 import mcjty.lostcities.worldgen.lost.cityassets.CityStyle;
@@ -102,9 +103,14 @@ public class MultiChunk {
         List<CityStyle> styleList = new ArrayList<>(cityStyleCounter.getMap().keySet());
         styleList.sort(Comparator.comparing(CityStyle::getName));
         List<CityStyle> styleForBuilding = new ArrayList<>();
+        DistrictPlanner districts = DistrictPlanner.get(provider, provider.getProfile());
         for (int i = 0 ; i < cnt ; i++) {
             CityStyle cityStyle = Tools.getRandomFromList(rand, styleList, style -> (float) cityStyleCounter.get(style));
             String multiBuilding = cityStyle.getRandomMultiBuilding(rand, topleft);
+            // 允许某些分区只提供单栋候选，未抽中时不创建残缺组合。
+            if (districts != null && multiBuilding == null) {
+                continue;
+            }
             MultiBuilding mb = AssetRegistries.MULTI_BUILDINGS.get(provider.getWorld(), multiBuilding);
             if (mb == null) {
                 throw new RuntimeException("Cannot find multibuilding: " + multiBuilding);
@@ -114,11 +120,18 @@ public class MultiChunk {
         }
 
         // Sort the multibuildings by size. Largest first
-        multiBuildings.sort((b1, b2) -> Integer.compare(b2.getDimX() + b2.getDimZ(), b1.getDimX() + b1.getDimZ()));
+        // 分区模式按原始索引稳定排序，让候选与来源风格始终配对，兼容模式保留旧顺序。
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < multiBuildings.size(); i++) {
+            order.add(i);
+        }
+        // 大建筑先尝试，尺寸相同时保持抽取顺序。
+        order.sort(Comparator.comparingInt((Integer i) -> multiBuildings.get(i).getDimX() + multiBuildings.get(i).getDimZ()).reversed());
 
         // For every building we want to place, try to find a spot
         for (int i = 0 ; i < multiBuildings.size() ; i++) {
-            MultiBuilding mb = multiBuildings.get(i);
+            MultiBuilding mb = multiBuildings.get(order.get(i));
+            CityStyle source = styleForBuilding.get(districts == null ? i : order.get(i));
             // Find the maximum possible number of cellars for all buildings in this multibuilding
             int maxCellars = 0;
             for (String b : mb.getBuildingSet()) {
@@ -137,7 +150,7 @@ public class MultiChunk {
             for (int att = 0 ; att < attempts ; att++) {
                 int x = rand.nextInt(areasize - dimX + 1);
                 int z = rand.nextInt(areasize - dimZ + 1);
-                if (canPlaceBuilding(topleft, provider, provider.getProfile(), styleForBuilding.get(i), mb, cityLevel, maxCellars, x, z)) {
+                if (canPlaceBuilding(topleft, provider, provider.getProfile(), source, mb, cityLevel, maxCellars, x, z)) {
                     placeBuilding(mb, x, z);
                     break;
                 }
@@ -207,6 +220,11 @@ public class MultiChunk {
                     }
                 }
                 CityStyle cityStyle = City.getCityStyle(coord, provider, profile);
+                // 任何一格侵入受保护城区都整栋重试，跨区块部件不能截断。
+                DistrictPlanner districts = DistrictPlanner.get(provider, profile);
+                if (districts != null && districts.conflicts(buildingCityStyle, coord)) {
+                    return false;
+                }
                 if (Objects.equals(cityStyle, buildingCityStyle)) {
                     correctStyle++;
                 }

@@ -180,6 +180,14 @@ public class ForgeEventHandlers {
         return null;
     }
 
+    /** 服务端每 tick 至多处理一个小批次，空闲时不采样。 */
+    @SubscribeEvent
+    public void onDistrictMapTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            mcjty.lostcities.commands.CommandDistrictMap.tick(event.getServer());
+        }
+    }
+
     @SubscribeEvent
     public void onWorldTick(TickEvent.LevelTickEvent event) {
         if (event.phase == TickEvent.Phase.END && event.level instanceof ServerLevel serverLevel) {
@@ -213,6 +221,7 @@ public class ForgeEventHandlers {
 
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
+        mcjty.lostcities.commands.CommandDistrictMap.cancel();
         cleanUp();
         Config.reset();
     }

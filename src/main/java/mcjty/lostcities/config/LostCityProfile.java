@@ -139,6 +139,8 @@ public class LostCityProfile implements ILostCityProfile {
     // This threshold is used to select another citystyle if the city factor goes below this
     public float CITY_STYLE_THRESHOLD = -1f;
     public String CITY_STYLE_ALTERNATIVE = "";
+    // 空值沿用 LC 原生风格选择；配置引用服务端数据包中的分区方案。
+    public String DISTRICT_PROFILE = "";
 
     public boolean CITY_AVOID_VOID = true;
 
@@ -603,6 +605,7 @@ public class LostCityProfile implements ILostCityProfile {
         CITY_STYLE_THRESHOLD = cfg.getFloat("cityStyleThreshold", LostCityProfile.CATEGORY_CITIES, CITY_STYLE_THRESHOLD, 0.0f, 1.0f, "A city factor below this threshold will use the city style " +
                 "specified in 'cityStyleAlternative'");
         CITY_STYLE_ALTERNATIVE = cfg.getString("cityStyleAlternative", LostCityProfile.CATEGORY_CITIES, CITY_STYLE_ALTERNATIVE, "Alternative city style. Used with cityStyleThreshold");
+        DISTRICT_PROFILE = cfg.getString("districtProfile", LostCityProfile.CATEGORY_CITIES, DISTRICT_PROFILE, "Optional lostcities/districtprofiles resource ID for radius-based cities");
         CITY_AVOID_VOID = cfg.getBoolean("cityAvoidVoid", LostCityProfile.CATEGORY_CITIES, CITY_AVOID_VOID, "Only used with floating landscape type: if true an additional detection is done to see if the chunk is void and in that case the city isn't generated there. Otherwise you might get city chunks on the border of islands which sometimes looks weird");
 
         CITY_LEVEL0_HEIGHT = cfg.getInt("cityLevel0Height", LostCityProfile.CATEGORY_CITIES, CITY_LEVEL0_HEIGHT, 1, 384,

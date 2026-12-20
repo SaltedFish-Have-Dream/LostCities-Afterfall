@@ -10,6 +10,7 @@ import mcjty.lostcities.worldgen.lost.cityassets.WorldStyle;
 import mcjty.lostcities.worldgen.street.HierarchicalStreetPlanner;
 import mcjty.lostcities.worldgen.street.StreetPlannerSettings;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
+import mcjty.lostcities.worldgen.district.DistrictPlanner;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -49,6 +50,13 @@ public class DefaultDimensionInfo implements IDimensionInfo {
 
     private final Registry<Biome> biomeRegistry;
     private final LostCityTerrainFeature feature;
+    private final DistrictPlanner districts;
+
+    /** 取得仅属于本次世界和维度的分区器，未启用时为空。 */
+    @Nullable
+    public DistrictPlanner districts() {
+        return districts;
+    }
 
     public DefaultDimensionInfo(WorldGenLevel world, LostCityProfile profile, LostCityProfile profileOutside) {
         this.world = world;
@@ -57,6 +65,7 @@ public class DefaultDimensionInfo implements IDimensionInfo {
         this.profile = profile;
         this.profileOutside = profileOutside;
         style = AssetRegistries.WORLDSTYLES.get(world, profile.getWorldStyle());
+        districts = DistrictPlanner.create(this);
         streetGenerationMode = LostCityWorldGenData.get(world.getLevel()).getStreetMode(world.getLevel().dimension(), profile.STREET_GENERATION_MODE);
         streetPlanner = new HierarchicalStreetPlanner(world.getSeed(), world.getLevel().dimension().location().toString(), StreetPlannerSettings.fromProfile(profile));
         random = ThreadLocal.withInitial(() -> new Random(seed));

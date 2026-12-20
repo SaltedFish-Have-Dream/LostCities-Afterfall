@@ -1,5 +1,9 @@
 # Profile options
 
+## AfterFall districts
+
+`cities.districtProfile` defaults to an empty string. A nonempty value must be a resource ID such as `afterfall:metro` pointing to a [district profile](afterfall_districts.md). Only the configured dimension uses this override. It requires radius-based city generation outside sphere and space modes. Missing references fall back to the original style selection. Reopen the world to reload registries.
+
 ## Cavern spawn
 
 `cavern` and `cavernspheres` landscapes place new players and players who respawn at world spawn at the saved underground position. A safe position has solid ground other than bedrock or magma and two air blocks for the player. Saved player positions and valid bed and respawn anchor positions still apply.

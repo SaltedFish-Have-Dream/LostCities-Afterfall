@@ -1,3 +1,8 @@
+1.20-7.5.13-afterfall.1:
+- Added opt-in multi-centre districts, climate-specific city styles and industrial sectors.
+- Added district details to /lostcities debug and an operator-only /lostcities districtmap export.
+- Kept multi-building candidates paired with their styles during placement in district mode.
+
 1.20-7.5.13:
 - Fixed buildings floating above the water when their lowest floor is higher than the flooded city waterline.
 

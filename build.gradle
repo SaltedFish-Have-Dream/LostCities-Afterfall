@@ -36,6 +36,11 @@ group = "com.github.mcjty"
 archivesBaseName = "lostcities"
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
+// 所有平台按源码的 UTF-8 编译，避免中文和调试文本被本机代码页破坏。
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
 if (System.getenv('BUILD_NUMBER') != null) {
     version += "-${System.getenv('BUILD_NUMBER')}"
 }

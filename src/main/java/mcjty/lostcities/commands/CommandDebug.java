@@ -11,6 +11,10 @@ import mcjty.lostcities.worldgen.ChunkHeightmap;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.highway.*;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
+import mcjty.lostcities.worldgen.lost.City;
+import mcjty.lostcities.worldgen.district.DistrictPlanner;
+import net.minecraft.network.chat.Component;
+import java.util.Locale;
 import mcjty.lostcities.worldgen.lost.CitySphere;
 import mcjty.lostcities.worldgen.lost.Highway;
 import mcjty.lostcities.worldgen.lost.Railway;
@@ -84,6 +88,23 @@ public class CommandDebug implements Command<CommandSourceStack> {
                     : info.isHierarchicalOpen() ? (info.parkType == null ? "OPEN_LOT" : "PARK")
                     : "LEGACY_STREET_OR_PARK";
             System.out.println("finalCityContent = " + finalContent);
+            // 只输出当前区块的归属，不向普通玩家泄露世界种子。
+            DistrictPlanner planner = DistrictPlanner.get(dimInfo, info.profile);
+            if (planner != null) {
+                var s = planner.sample(coord);
+                var zone = planner.zone(coord);
+                String details = String.format(Locale.ROOT,
+                        "城区 %s · %s [%d,%d] · 中心 %s R=%.0f d=%.1f u=%s M=%.3f S=%.3f N=%d F=%.3f%n"
+                                + "基础 %s · 郊区抑制 %s · 气候 %s · 规划风格 %s · 实际风格 %s · %s",
+                        zone == null ? "非分区地块" : zone.label, dimInfo.getType().location(), coord.chunkX(), coord.chunkZ(),
+                        s.count() == 0 ? "-" : "(" + s.cx() + "," + s.cz() + ")", s.radius(), s.distance(),
+                        s.count() == 0 ? "-" : String.format(Locale.ROOT, "%.3f", s.ratio()),
+                        s.maximum(), s.sum(), s.count(), City.getCityFactor(coord, dimInfo, info.profile),
+                        s.base() == null ? "-" : s.base().label, zone != null && s.suppressed(), planner.climate(coord),
+                        City.getCityStyle(coord, dimInfo, info.profile).getName(), info.getCityStyle().getName(), finalContent);
+                System.out.println(details);
+                context.getSource().sendSystemMessage(Component.literal(details));
+            }
             System.out.println("ruinHeight = " + info.ruinHeight);
             System.out.println("tunnel0 = " + info.isTunnel(0));
             System.out.println("tunnel1 = " + info.isTunnel(1));
