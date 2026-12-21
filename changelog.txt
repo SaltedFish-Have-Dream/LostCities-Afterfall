@@ -1,3 +1,7 @@
+1.20-7.5.13-afterfall.2:
+- Added optional wilderness zones with data-driven city styles, natural open lots and traits.
+- Added server-side ZoneAPI and special zone support in debug and districtmap.
+
 1.20-7.5.13-afterfall.1:
 - Added opt-in multi-centre districts, climate-specific city styles and industrial sectors.
 - Added district details to /lostcities debug and an operator-only /lostcities districtmap export.

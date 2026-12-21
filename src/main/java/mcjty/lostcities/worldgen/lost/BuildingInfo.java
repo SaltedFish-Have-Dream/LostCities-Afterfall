@@ -11,6 +11,7 @@ import mcjty.lostcities.varia.QualityRandom;
 import mcjty.lostcities.varia.Tools;
 import mcjty.lostcities.worldgen.ChunkHeightmap;
 import mcjty.lostcities.worldgen.IDimensionInfo;
+import mcjty.lostcities.worldgen.district.DistrictPlanner;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
 import mcjty.lostcities.worldgen.lost.cityassets.*;
 import mcjty.lostcities.worldgen.lost.regassets.data.CitySphereSettings;
@@ -63,6 +64,7 @@ public class BuildingInfo implements ILostChunkInfo {
     public final PlannedRoadType rawPlannedRoadType;
     public final PlannedRoadType plannedRoadType;
     private final boolean hierarchicalOpen;
+    private final boolean naturalLot;
     private final boolean predefinedStreet;
     public final MultiPos multiBuildingPos;
     public final ILostCityMultiBuilding multiBuilding;
@@ -416,7 +418,10 @@ public class BuildingInfo implements ILostChunkInfo {
             characteristics.cityLevel = profile.MULTI_USE_CORNER ? getTopLeftCityLevel(characteristics, coord, provider) : getAverageCityLevel(characteristics, coord, provider);
         }
         Random rand = getBuildingRandom(chunkX, chunkZ, provider.getSeed());
-        if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
+        // 特殊园区先于道路与建筑抽签确定，只有贯通主路需要查询完整的路口布局。
+        boolean specialArea = characteristics.isCity && DistrictPlanner.areaAt(provider, coord) != null;
+        if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
+                && (!specialArea || DistrictPlanner.throughRoad(provider, coord))) {
             PlannedStreetInfo rawStreet = provider.getStreetPlanner().getStreetInfo(chunkX, chunkZ);
             characteristics.rawPlannedRoadType = rawStreet.roadType();
             characteristics.plannedRoadType = getEffectivePlannedRoadType(coord, provider, profile, characteristics, rawStreet);
@@ -435,7 +440,7 @@ public class BuildingInfo implements ILostChunkInfo {
         // If this is a street we find other chunks connected to this and pick the cityStyle
         // that represents the majority. This is to prevent streets from switching style randomly if two
         // different styled cities mix
-        if (characteristics.isCity && !characteristics.couldHaveBuilding) {
+        if (characteristics.isCity && !characteristics.couldHaveBuilding && !specialArea) {
             Counter<String> counter = new Counter<>();
             for (int cx = -1; cx <= 1; cx++) {
                 for (int cz = -1; cz <= 1; cz++) {
@@ -864,7 +869,10 @@ public class BuildingInfo implements ILostChunkInfo {
         // Special sphere-center settings are resolved after characteristics, so
         // they get the final say over an otherwise effective automatic road.
         plannedRoadType = isCity && !hasBuilding ? characteristics.plannedRoadType : PlannedRoadType.NONE;
-        hierarchicalOpen = provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
+        // 只在非道路、非建筑的园区内保留自然地表，高速与铁路仍由交通生成器处理。
+        naturalLot = isCity && !hasBuilding && plannedRoadType == PlannedRoadType.NONE && !predefinedStreet
+                && DistrictPlanner.areaAt(provider, coord) != null;
+        hierarchicalOpen = !naturalLot && provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
                 && isCity && !hasBuilding && plannedRoadType == PlannedRoadType.NONE && !predefinedStreet;
 
         int wl;
@@ -907,7 +915,11 @@ public class BuildingInfo implements ILostChunkInfo {
             highwayXLevel = highwayInfo.xLevel();
             highwayZLevel = highwayInfo.zLevel();
 
-            if (provider.getStreetGenerationMode() == StreetGenerationMode.LEGACY) {
+            if (naturalLot) {
+                streetType = StreetType.NORMAL;
+                parkType = null;
+                fountainType = null;
+            } else if (provider.getStreetGenerationMode() == StreetGenerationMode.LEGACY) {
                 // Keep this block byte-for-byte equivalent in random consumption:
                 // old worlds must retain their historical chunk decisions.
                 if (rand.nextDouble() < citySettings.parkChance()) {
@@ -1358,8 +1370,14 @@ public class BuildingInfo implements ILostChunkInfo {
         };
     }
 
+    /** 园区空地不参与公园、街道及边框生成。 */
+    public boolean isNaturalLot() {
+        return naturalLot;
+    }
+
+    /** 仅实际道路和普通城区空地参与相邻公园判断。 */
     public boolean isStreetOrParkSection() {
-        return isCity && !hasBuilding;
+        return isCity && !hasBuilding && !naturalLot;
     }
 
     public boolean isPlannedRoad() {
@@ -1769,6 +1787,7 @@ public class BuildingInfo implements ILostChunkInfo {
 
     // Return true if the road from a neighbouring chunk can extend into this chunk
     public boolean doesRoadExtendTo() {
+        if (naturalLot) return false;
         if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
             return isCity && !hasBuilding && (isPlannedRoad() || predefinedStreet);
         }

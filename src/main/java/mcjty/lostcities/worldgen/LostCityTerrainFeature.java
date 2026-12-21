@@ -966,6 +966,13 @@ public class LostCityTerrainFeature {
 
     private void doCityChunk(BuildingInfo info, ChunkHeightmap heightmap, ChunkAccess chunk) {
         boolean building = info.hasBuilding;
+        // 园区自然空地跳过平整、铺装、造景和废墟，铁路仍由外层统一生成。
+        if (info.isNaturalLot()) {
+            if (info.getHighwayXLevel() >= 0 || info.getHighwayZLevel() >= 0) {
+                Highways.generateHighways(this, info);
+            }
+            return;
+        }
 
         if (info.profile.isDefault() || info.profile.isVoidSpheres()) {
             int minHeight = info.provider.getWorld().getMinBuildHeight();

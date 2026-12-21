@@ -1,6 +1,6 @@
 # LostCities
 
-AfterFall fork · [Multi-centre districts and map export](docs/afterfall_districts.md)
+AfterFall fork · [Multi-centre districts and map export](docs/afterfall_districts.md) · [V2 自定义区域系统与查询 API](docs/afterfall_custom_zones_v2.md)
 
 Developer documentation:
 

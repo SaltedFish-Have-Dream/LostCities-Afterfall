@@ -188,6 +188,10 @@ public class MultiChunk {
     private boolean canPlaceBuilding(ChunkCoord topleft, IDimensionInfo provider, LostCityProfile profile, CityStyle buildingCityStyle, MultiBuilding building,
                                      int cityLevel, int maxCellars, int x, int z) {
         int partlevel = provider.getWorldStyle().getWorldSettings().railPartHeight6();
+        // 固定整栋的园区实例。普通楼不能跨入园区，园区楼不能跨越同风格的另一座园区。
+        DistrictPlanner districts = DistrictPlanner.get(provider, profile);
+        var origin = districts == null ? null : districts.area(topleft.offset(x, z));
+        if (origin != null && !origin.style().equals(buildingCityStyle.getId())) return false;
         int correctStyle = 0;
         for (int xx = 0 ; xx < building.getDimX() ; xx++) {
             for (int zz = 0 ; zz < building.getDimZ() ; zz++) {
@@ -198,7 +202,12 @@ public class MultiChunk {
                 if (City.isChunkOccupied(provider, coord)) {
                     return false;
                 }
-                if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
+                if (districts != null && !Objects.equals(origin, districts.area(coord))) return false;
+                if (origin != null) {
+                    // 园区只避让贯通主干道，未实际生成的次干道和支路不占用建筑用地。
+                    if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
+                            && DistrictPlanner.throughRoad(provider, coord)) return false;
+                } else if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
                     PlannedRoadType roadType = provider.getStreetPlanner().getRoadType(coord.chunkX(), coord.chunkZ());
                     if (profile.MULTI_BUILDING_STREET_CONFLICT.roadBlocks(roadType)) {
                         return false;
@@ -221,7 +230,6 @@ public class MultiChunk {
                 }
                 CityStyle cityStyle = City.getCityStyle(coord, provider, profile);
                 // 任何一格侵入受保护城区都整栋重试，跨区块部件不能截断。
-                DistrictPlanner districts = DistrictPlanner.get(provider, profile);
                 if (districts != null && districts.conflicts(buildingCityStyle, coord)) {
                     return false;
                 }

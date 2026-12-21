@@ -119,8 +119,11 @@ public final class CommandDistrictMap {
             int row = next / side;
             ChunkCoord q = new ChunkCoord(info.getType(), x - radius + col, z - radius + row);
             // 只查中心、地形和群系，不请求区块或实例化建筑与路网。
-            Zone zone = planner.zone(q);
-            if (zone != null) {
+            var area = planner.area(q);
+            Zone zone = area == null ? planner.zone(q) : null;
+            if (area != null) {
+                image.mark(col, row, area.rgb(), area.center().equals(q));
+            } else if (zone != null) {
                 boolean center = planner.sample(q).distance() == 0;
                 image.mark(col, row, zone, center);
             }

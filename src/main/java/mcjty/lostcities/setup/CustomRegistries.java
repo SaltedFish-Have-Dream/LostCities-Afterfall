@@ -2,6 +2,7 @@ package mcjty.lostcities.setup;
 
 import mcjty.lostcities.LostCities;
 import mcjty.lostcities.worldgen.district.DistrictProfile;
+import mcjty.lostcities.worldgen.district.SpecialZone;
 import mcjty.lostcities.worldgen.lost.regassets.*;
 import mcjty.lostcities.worldgen.lost.regassets.StuffSettingsRE;
 import net.minecraft.core.Registry;
@@ -12,6 +13,7 @@ import net.minecraftforge.registries.DataPackRegistryEvent;
 import net.minecraftforge.registries.DeferredRegister;
 
 public class CustomRegistries {
+    public static final ResourceKey<Registry<SpecialZone>> SPECIAL_ZONES = ResourceKey.createRegistryKey(new ResourceLocation(LostCities.MODID, "specialzones"));
     public static final ResourceKey<Registry<DistrictProfile>> DISTRICTS = ResourceKey.createRegistryKey(new ResourceLocation(LostCities.MODID, "districtprofiles"));
 
     public static final ResourceKey<Registry<BuildingRE>> BUILDING_REGISTRY_KEY = ResourceKey.createRegistryKey(new ResourceLocation(LostCities.MODID, "buildings"));
@@ -72,6 +74,7 @@ public class CustomRegistries {
     public static void onDataPackRegistry(DataPackRegistryEvent.NewRegistry event) {
         // 分区只在服务端执行，与 CityStyle 一样随世界注册表加载。
         event.dataPackRegistry(DISTRICTS, DistrictProfile.CODEC);
+        event.dataPackRegistry(SPECIAL_ZONES, SpecialZone.CODEC);
         event.dataPackRegistry(BUILDING_REGISTRY_KEY, BuildingRE.CODEC);
         event.dataPackRegistry(PALETTE_REGISTRY_KEY, PaletteRE.CODEC);
         event.dataPackRegistry(PART_REGISTRY_KEY, BuildingPartRE.CODEC);

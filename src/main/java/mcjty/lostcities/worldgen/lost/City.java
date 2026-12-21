@@ -348,6 +348,12 @@ public class City {
 
     /** 保持原版强制位置、地形、倍率和截断的优先级。 */
     public static float getCityFactor(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
+        DistrictPlanner planner = DistrictPlanner.get(provider, profile);
+        return planner == null ? ordinaryFactor(coord, provider, profile) : planner.factor(coord);
+    }
+
+    /** 仅计算原版城市合力；特殊区域选址直接调用此入口，避免回到最终规划。 */
+    public static float ordinaryFactor(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
         // If we have a predefined building here we force a high city factor
 
         PredefinedBuilding predefinedBuilding = getPredefinedBuildingAtTopLeft(provider.getWorld(), coord);
@@ -385,6 +391,13 @@ public class City {
             factor = districts == null ? collectCenters(coord, provider, profile, null) : districts.sample(coord).sum();
         }
 
+        return applyCityFilters(coord, provider, profile, factor);
+    }
+
+    /** 普通中心与独立园区共享地形、群系、出生点距离及截断规则。 */
+    public static float applyCityFilters(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile, float factor) {
+        int chunkX = coord.chunkX();
+        int chunkZ = coord.chunkZ();
         if (factor > 0.0001 && provider.getWorld() != null) {
             // Check if the terrain is not too low or high for building
             ChunkHeightmap heightmap = provider.getHeightmap(coord);

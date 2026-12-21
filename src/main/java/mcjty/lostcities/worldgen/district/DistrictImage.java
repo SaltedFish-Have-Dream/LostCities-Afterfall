@@ -17,9 +17,14 @@ public final class DistrictImage {
 
     /** 从西北角开始按列行写入一个区块。 */
     public void mark(int column, int row, DistrictRules.Zone zone, boolean center) {
+        mark(column, row, zone.rgb, center);
+    }
+
+    /** 特殊区域复用同一绘图尺寸及白色中心标记。 */
+    public void mark(int column, int row, int rgb, boolean center) {
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++) {
-                int color = center && i == 1 && j == 1 ? 0xffffff : zone.rgb;
+                int color = center && i == 1 && j == 1 ? 0xffffff : rgb;
                 pixels.setRGB(column * 3 + i, row * 3 + j, color);
             }
         }

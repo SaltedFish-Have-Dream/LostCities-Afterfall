@@ -8,11 +8,15 @@ import net.minecraft.resources.ResourceLocation;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Optional;
 
 /** 服务端数据包配置，气候组包含一个群系标签和各功能区的风格引用。 */
 public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<Double> breaks,
-                              Suppression suppression, Industry industrial,
-                              Map<String, Map<String, ResourceLocation>> styles) {
+                              Suppression suppression, Optional<Industry> industrial,
+                              Map<String, Map<String, ResourceLocation>> styles,
+                              Optional<List<ResourceLocation>> specialZones, Map<String, List<String>> districtTraits) {
+    // 未配置旧工业扇区时使用零概率占位，V2 由列表是否存在区分。
+    private static final Industry OFF = new Industry(0, List.of(0.55, 0.9), List.of(60.0, 100.0));
     /** 多中心合力使用未截断值。 */
     public record Suppression(int minCenters, double threshold) {
         // 两个条件同时满足才提升郊区。
@@ -38,9 +42,12 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
             ResourceLocation.CODEC.fieldOf("dimension").forGetter(DistrictProfile::dimension),
             Codec.DOUBLE.listOf().fieldOf("radiusBreaks").forGetter(DistrictProfile::breaks),
             Suppression.CODEC.fieldOf("suburbSuppression").forGetter(DistrictProfile::suppression),
-            Industry.CODEC.fieldOf("industrial").forGetter(DistrictProfile::industrial),
+            Industry.CODEC.optionalFieldOf("industrial").forGetter(DistrictProfile::industrial),
             Codec.unboundedMap(Codec.STRING, Codec.unboundedMap(Codec.STRING, ResourceLocation.CODEC))
-                    .fieldOf("styles").forGetter(DistrictProfile::styles)
+                    .fieldOf("styles").forGetter(DistrictProfile::styles),
+            ResourceLocation.CODEC.listOf().optionalFieldOf("specialZones").forGetter(DistrictProfile::specialZones),
+            Codec.unboundedMap(Codec.STRING, Codec.STRING.listOf()).optionalFieldOf("districtTraits", Map.of())
+                    .forGetter(DistrictProfile::districtTraits)
     ).apply(i, DistrictProfile::new));
 
     public static final Codec<DistrictProfile> CODEC = RAW.comapFlatMap(DistrictProfile::validate, java.util.function.Function.identity());
@@ -52,8 +59,26 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
             // 延迟生成无效分界的诊断文本。
             return DataResult.error(() -> "radiusBreaks requires 0 < core < dense < residential < 1");
         }
-        List<Double> r = industrial.radius();
-        List<Double> a = industrial.angles();
+        if (specialZones.isEmpty() && industrial.isEmpty()) {
+            // 保留旧配置缺失必填项时的报错。
+            return DataResult.error(() -> "Set industrial (V1) or specialZones (V2)");
+        }
+        Set<String> ordinary = Set.of("core", "dense", "residential", "suburb");
+        for (var entry : districtTraits.entrySet()) {
+            if (!ordinary.contains(entry.getKey()) || entry.getValue().stream().anyMatch(String::isBlank)) {
+                // 防止拼错城区名造成脚本静默失效。
+                return DataResult.error(() -> "Invalid districtTraits for " + entry.getKey());
+            }
+        }
+        for (var zone : specialZones.orElse(List.of())) {
+            if (ordinary.contains(zone.getPath()) || zone.getPath().equals("wilderness")) {
+                // 保留普通用途和荒野名。
+                return DataResult.error(() -> "Reserved zone path " + zone);
+            }
+        }
+        var sector = industrial.orElse(OFF);
+        List<Double> r = sector.radius();
+        List<Double> a = sector.angles();
         if (r.size() != 2 || !(0 <= r.get(0) && r.get(0) < r.get(1) && r.get(1) <= 1)) {
             // 指明错误的扇区距离字段。
             return DataResult.error(() -> "industrial.radiusRange requires 0 <= start < end <= 1");
@@ -76,9 +101,10 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
 
     /** 使用维度和世界的固定盐，避免同一世界各维度扇区同步。 */
     public DistrictRules rules(long seed) {
+        var sector = specialZones.isPresent() ? OFF : industrial.orElse(OFF);
         return new DistrictRules(seed ^ dimension.toString().hashCode(), breaks.get(0), breaks.get(1), breaks.get(2),
-                suppression.minCenters(), suppression.threshold(), industrial.chance(),
-                industrial.radius().get(0), industrial.radius().get(1),
-                industrial.angles().get(0), industrial.angles().get(1));
+                suppression.minCenters(), suppression.threshold(), sector.chance(),
+                sector.radius().get(0), sector.radius().get(1),
+                sector.angles().get(0), sector.angles().get(1));
     }
 }

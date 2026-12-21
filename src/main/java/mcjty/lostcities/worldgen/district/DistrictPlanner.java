@@ -27,6 +27,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DistrictPlanner {
     private final IDimensionInfo owner;
     private final DistrictRules rules;
+    private final SpecialPlanner special;
+    private final Map<String, Set<String>> traits = new HashMap<>();
+
+    /** 每个区块只归属一个园区，半径单位为方块，中心单位为区块。 */
+    public record Area(ResourceLocation id, ChunkCoord center, int radius, ResourceLocation style,
+                       int rgb, Set<String> traits) {}
     private final ResourceLocation id;
     private final Map<String, TagKey<Biome>> climates = new TreeMap<>();
     private final Map<String, Map<Zone, ResourceLocation>> mappings = new HashMap<>();
@@ -62,6 +68,15 @@ public final class DistrictPlanner {
         this.owner = owner;
         this.id = id;
         rules = config.rules(owner.getSeed());
+        // 迁移中的资源允许共存，旧扇区不会叠加到独立工业园上。
+        if (config.specialZones().isPresent() && config.industrial().isPresent()) {
+            LostCities.LOGGER.info("District profile {} uses specialZones, ignoring V1 industrial sectors", id);
+        }
+        var ids = config.specialZones().orElse(List.of());
+        special = ids.isEmpty() ? null : new SpecialPlanner(owner, ids);
+        for (var entry : config.districtTraits().entrySet()) {
+            traits.put(entry.getKey(), Set.copyOf(entry.getValue()));
+        }
         var registry = owner.getWorld().registryAccess().registryOrThrow(CustomRegistries.CITYSTYLES_REGISTRY_KEY);
         for (var group : config.styles().entrySet()) {
             String name = group.getKey();
@@ -80,7 +95,7 @@ public final class DistrictPlanner {
                     continue;
                 }
                 styles.put(zone, style);
-                if (zone == Zone.INDUSTRIAL) {
+                if (zone == Zone.INDUSTRIAL && config.specialZones().isEmpty()) {
                     industrialStyles.add(style);
                 }
             }
@@ -102,8 +117,63 @@ public final class DistrictPlanner {
         return result;
     }
 
+    /** 普通世界沿用原有因子，特殊区域与地图复用同一规划结果。 */
+    public float factor(ChunkCoord pos) {
+        return special == null ? City.ordinaryFactor(pos, owner, owner.getProfile()) : special.resolve(pos).factor();
+    }
+
+    /** 获取特殊区域实例；普通城区和荒野返回空。 */
+    public Area area(ChunkCoord pos) {
+        return special == null ? null : special.resolve(pos).area();
+    }
+
+    /** 建筑和路网无需创建完整的 BuildingInfo 即可检查园区归属。 */
+    public static Area areaAt(IDimensionInfo provider, ChunkCoord pos) {
+        DistrictPlanner planner = get(provider, provider.getProfile());
+        return planner == null ? null : planner.area(pos);
+    }
+
+    /** 只有主干轴两端都接普通城市才贯通，不在独立园区内生成支路。 */
+    public static boolean throughRoad(IDimensionInfo provider, ChunkCoord pos) {
+        var roads = provider.getStreetPlanner();
+        return (roads.isVerticalPrimary(pos.chunkX()) && crosses(provider, pos, 0, 1))
+                || (roads.isHorizontalPrimary(pos.chunkZ()) && crosses(provider, pos, 1, 0));
+    }
+
+    /** 双向沿主干轴查找连续园区段，限制总跨度以免超大园区触发无界扫描。 */
+    private static boolean crosses(IDimensionInfo provider, ChunkCoord pos, int dx, int dz) {
+        int length = 1;
+        for (int sign = -1; sign <= 1; sign += 2) {
+            ChunkCoord q = pos.offset(dx * sign, dz * sign);
+            while (areaAt(provider, q) != null) {
+                if (++length > 32) return false;
+                q = q.offset(dx * sign, dz * sign);
+            }
+            // 首个非园区地块必须属于普通城市，遇到荒野即中止。
+            if (!BuildingInfo.isCityRaw(q, provider, provider.getProfile())) return false;
+        }
+        return true;
+    }
+
+    /** 普通区 ID 取 profile 命名空间，气候变体不改变身份。 */
+    public String zoneId(ChunkCoord pos) {
+        Area area = area(pos);
+        if (area != null) return area.id.toString();
+        Zone zone = zone(pos);
+        return id.getNamespace() + ":" + (zone == null ? "wilderness" : zone.key);
+    }
+
+    /** 返回定义中的不可变特质，无所属区域时返回空集合。 */
+    public Set<String> traits(ChunkCoord pos) {
+        Area area = area(pos);
+        if (area != null) return area.traits;
+        Zone zone = zone(pos);
+        return zone == null ? Set.of() : traits.getOrDefault(zone.key, Set.of());
+    }
+
     /** 原始建城判定仍由 LC 执行，预设建筑和指定风格的中心不接管。 */
     public Zone zone(ChunkCoord coord) {
+        if (area(coord) != null) return null;
         Sample sample = sample(coord);
         if (sample.count() == 0 || !BuildingInfo.isCityRaw(coord, owner, owner.getProfile())
                 || City.isChunkOccupied(owner, coord)) {
@@ -137,6 +207,8 @@ public final class DistrictPlanner {
 
     /** 气候专属、默认用途、LC 原风格逐级回退。 */
     public CityStyle style(ChunkCoord coord) {
+        Area area = area(coord);
+        if (area != null) return AssetRegistries.CITYSTYLES.get(owner.getWorld(), area.style);
         Zone zone = zone(coord);
         if (zone == null) {
             return null;

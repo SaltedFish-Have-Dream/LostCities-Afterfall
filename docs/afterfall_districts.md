@@ -1,5 +1,7 @@
 # AfterFall V1 districts
 
+This page describes legacy profiles without `specialZones`. See [AfterFall V2](afterfall_custom_zones_v2.md) for standalone industrial parks, military areas, and the server-side zone API.
+
 Set `cities.districtProfile` in the LC profile to `afterfall:metro` and provide `data/afterfall/lostcities/districtprofiles/metro.json` in the server data pack. Empty references and disabled configurations keep the original generator. Restart after changing registries or profiles. Test with fresh chunks. Existing terrain will keep its buildings.
 
 ```json
