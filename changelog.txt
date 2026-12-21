@@ -1,3 +1,7 @@
+1.20-7.5.13-afterfall.3:
+- Added V2.1 shared zone grids with one weighted selection per cell. Existing V2 profiles retain independent grids.
+- Changing grid settings or weights can move zones in new chunks. Use a fresh world when comparing layouts.
+
 1.20-7.5.13-afterfall.2:
 - Added optional wilderness zones with data-driven city styles, natural open lots and traits.
 - Added server-side ZoneAPI and special zone support in debug and districtmap.

@@ -14,7 +14,17 @@ import java.util.Optional;
 public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<Double> breaks,
                               Suppression suppression, Optional<Industry> industrial,
                               Map<String, Map<String, ResourceLocation>> styles,
-                              Optional<List<ResourceLocation>> specialZones, Map<String, List<String>> districtTraits) {
+                              Optional<List<ResourceLocation>> specialZones, Map<String, List<String>> districtTraits,
+                              Optional<ZoneSettings> specialZoneSettings) {
+    /** V2.1 每个网格只判定一次概率，边长以区块计。 */
+    public record ZoneSettings(int spacing, double chance) {
+        // 共享网格不从任何单个园区推导间距和概率。
+        static final Codec<ZoneSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.intRange(1, 65536).fieldOf("spacing").forGetter(ZoneSettings::spacing),
+                Codec.doubleRange(0, 1).fieldOf("chance").forGetter(ZoneSettings::chance)
+        ).apply(i, ZoneSettings::new));
+    }
+
     // 未配置旧工业扇区时使用零概率占位，V2 由列表是否存在区分。
     private static final Industry OFF = new Industry(0, List.of(0.55, 0.9), List.of(60.0, 100.0));
     /** 多中心合力使用未截断值。 */
@@ -47,7 +57,8 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
                     .fieldOf("styles").forGetter(DistrictProfile::styles),
             ResourceLocation.CODEC.listOf().optionalFieldOf("specialZones").forGetter(DistrictProfile::specialZones),
             Codec.unboundedMap(Codec.STRING, Codec.STRING.listOf()).optionalFieldOf("districtTraits", Map.of())
-                    .forGetter(DistrictProfile::districtTraits)
+                    .forGetter(DistrictProfile::districtTraits),
+            ZoneSettings.CODEC.optionalFieldOf("specialZoneSettings").forGetter(DistrictProfile::specialZoneSettings)
     ).apply(i, DistrictProfile::new));
 
     public static final Codec<DistrictProfile> CODEC = RAW.comapFlatMap(DistrictProfile::validate, java.util.function.Function.identity());
@@ -58,6 +69,10 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
                 && breaks.get(1) < breaks.get(2) && breaks.get(2) < 1)) {
             // 延迟生成无效分界的诊断文本。
             return DataResult.error(() -> "radiusBreaks requires 0 < core < dense < residential < 1");
+        }
+        if (specialZoneSettings.isPresent() && (specialZones.isEmpty() || !Double.isFinite(specialZoneSettings.get().chance()))) {
+            // 共享网格需要显式的候选列表，允许空列表关闭园区。
+            return DataResult.error(() -> "specialZoneSettings requires specialZones and finite chance");
         }
         if (specialZones.isEmpty() && industrial.isEmpty()) {
             // 保留旧配置缺失必填项时的报错。

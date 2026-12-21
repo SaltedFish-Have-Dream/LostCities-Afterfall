@@ -73,7 +73,7 @@ public final class DistrictPlanner {
             LostCities.LOGGER.info("District profile {} uses specialZones, ignoring V1 industrial sectors", id);
         }
         var ids = config.specialZones().orElse(List.of());
-        special = ids.isEmpty() ? null : new SpecialPlanner(owner, ids);
+        special = ids.isEmpty() ? null : new SpecialPlanner(owner, ids, config.specialZoneSettings());
         for (var entry : config.districtTraits().entrySet()) {
             traits.put(entry.getKey(), Set.copyOf(entry.getValue()));
         }
