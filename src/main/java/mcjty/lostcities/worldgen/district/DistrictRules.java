@@ -41,10 +41,23 @@ public final class DistrictRules {
     private final double core, dense, residential, threshold;
     private final int minCenters;
     private final double chance, inner, outer, minAngle, maxAngle;
+    private final double residentialSquared, areaShift;
+
+    // 双角相位按 64 个方向等分。只在类初始化时计算三角函数。
+    private static final double[] COS = new double[64];
+    static {
+        for (int i = 0; i < COS.length; i++) COS[i] = StrictMath.cos(i * Math.PI / 32);
+    }
 
     /** 复制加载时校验过的配置，不保留可变注册表对象。 */
     public DistrictRules(long salt, double core, double dense, double residential, int minCenters,
                          double threshold, double chance, double inner, double outer, double minAngle, double maxAngle) {
+        this(salt, core, dense, residential, minCenters, threshold, chance, inner, outer, minAngle, maxAngle, 0);
+    }
+
+    public DistrictRules(long salt, double core, double dense, double residential, int minCenters,
+                         double threshold, double chance, double inner, double outer, double minAngle, double maxAngle,
+                         double suburbRedistribution) {
         this.salt = salt;
         this.core = core;
         this.dense = dense;
@@ -56,6 +69,9 @@ public final class DistrictRules {
         this.outer = outer;
         this.minAngle = minAngle;
         this.maxAngle = maxAngle;
+        residentialSquared = residential * residential;
+        // 对称地增减扇形面积。分界始终在高密度圈和城市半径之间。
+        areaShift = suburbRedistribution * Math.min(residentialSquared - dense * dense, 1 - residentialSquared);
     }
 
     /** 对中心坐标混合种子，确保平局顺序与查询点和遍历方向无关。 */
@@ -98,7 +114,7 @@ public final class DistrictRules {
             // 分界点归入外圈，避免用 1 - maximum 再次舍入。
             double u = (double) distance / radius;
             Zone base = u < core ? Zone.CORE : u < dense ? Zone.DENSE :
-                    u < residential ? Zone.RESIDENTIAL : Zone.SUBURB;
+                    isSuburb(x, z, u, sum) ? Zone.SUBURB : Zone.RESIDENTIAL;
             // 合力只能提升郊区，不能制造新的核心。
             boolean suppressed = base == Zone.SUBURB && count >= minCenters && sum >= threshold;
             Zone zone = suppressed ? Zone.RESIDENTIAL : base;
@@ -107,6 +123,23 @@ public final class DistrictRules {
                 zone = Zone.INDUSTRIAL;
             }
             return new Sample(cx, cz, radius, distance, maximum, sum, count, base, zone, suppressed);
+        }
+
+        /** C2 只重分配外两圈。合力和中心归属仍由原始扫描决定。 */
+        private boolean isSuburb(int x, int z, double u, float sum) {
+            if (areaShift == 0) return u >= residential;
+            double delta = u * u - residentialSquared;
+            if (Math.abs(delta) > areaShift) return delta > 0;
+
+            // 其他中心的贡献达到原分界处的单中心影响力时，完全沿用原分界。
+            double overlap = (sum - maximum) / (1 - residential);
+            if (overlap >= 1) return u >= residential;
+            int phase = (int) (rank(cx, cz) >>> 58);
+            double dx = x - cx, dz = z - cz;
+            // cos(2θ - phase) 在正交方向取相反值，单中心完整圆盘上面积变化相抵。
+            double direction = ((dx * dx - dz * dz) * COS[phase] + 2 * dx * dz * COS[(16 - phase) & 63])
+                    / (dx * dx + dz * dz);
+            return delta >= areaShift * (1 - overlap * overlap) * direction;
         }
     }
 

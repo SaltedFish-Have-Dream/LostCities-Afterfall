@@ -15,7 +15,7 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
                               Suppression suppression, Optional<Industry> industrial,
                               Map<String, Map<String, ResourceLocation>> styles,
                               Optional<List<ResourceLocation>> specialZones, Map<String, List<String>> districtTraits,
-                              Optional<ZoneSettings> specialZoneSettings) {
+                              Optional<ZoneSettings> specialZoneSettings, double suburbRedistribution) {
     /** V2.1 每个网格只判定一次概率，边长以区块计。 */
     public record ZoneSettings(int spacing, double chance) {
         // 共享网格不从任何单个园区推导间距和概率。
@@ -58,7 +58,9 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
             ResourceLocation.CODEC.listOf().optionalFieldOf("specialZones").forGetter(DistrictProfile::specialZones),
             Codec.unboundedMap(Codec.STRING, Codec.STRING.listOf()).optionalFieldOf("districtTraits", Map.of())
                     .forGetter(DistrictProfile::districtTraits),
-            ZoneSettings.CODEC.optionalFieldOf("specialZoneSettings").forGetter(DistrictProfile::specialZoneSettings)
+            ZoneSettings.CODEC.optionalFieldOf("specialZoneSettings").forGetter(DistrictProfile::specialZoneSettings),
+            Codec.doubleRange(0, 1).optionalFieldOf("suburbRedistribution", 0.0)
+                    .forGetter(DistrictProfile::suburbRedistribution)
     ).apply(i, DistrictProfile::new));
 
     public static final Codec<DistrictProfile> CODEC = RAW.comapFlatMap(DistrictProfile::validate, java.util.function.Function.identity());
@@ -120,6 +122,6 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
         return new DistrictRules(seed ^ dimension.toString().hashCode(), breaks.get(0), breaks.get(1), breaks.get(2),
                 suppression.minCenters(), suppression.threshold(), sector.chance(),
                 sector.radius().get(0), sector.radius().get(1),
-                sector.angles().get(0), sector.angles().get(1));
+                sector.angles().get(0), sector.angles().get(1), suburbRedistribution);
     }
 }

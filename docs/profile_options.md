@@ -26,6 +26,8 @@ V4.4.2 applies a mode-specific floor to `adaptiveMinBlockWidth`. Configured valu
 
 ## AfterFall districts
 
+The district data pack can optionally set [`suburbRedistribution`](afterfall_custom_zones_v2.md#c2) at the top level of its district profile. This number ranges from 0 to 1 and defaults to 0. AfterFall uses 0.85 in both the release and test packs. It redistributes the residential and suburban bands within the existing city footprint.
+
 `cities.districtProfile` defaults to an empty string. A nonempty value must be a resource ID such as `afterfall:metro` pointing to a [district profile](afterfall_districts.md). Only the configured dimension uses this override. It requires radius-based city generation outside sphere and space modes. Missing references fall back to the original style selection. Reopen the world to reload registries.
 
 In the referenced district profile, omit `specialZones` for V1 industrial sectors. Set it to an empty array for four ordinary districts or list resources from `data/<namespace>/lostcities/specialzones/` for [V2.1 standalone zones](afterfall_custom_zones_v2.md). Ordinary cities always take priority. Zone spacing uses chunks and radius uses blocks.

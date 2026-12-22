@@ -1,3 +1,6 @@
+1.20-7.5.13-afterfall.14:
+- Added optional C2 suburban redistribution. AfterFall uses a strength of 0.85. Suburbs can form deeper neighborhoods on opposite sides of a city while other sides retain more residential land.
+
 1.20-7.5.13-afterfall.13:
 - Added ADAPTIVE_GRID_V4_4_2 with a five-chunk minimum on both inside dimensions. Short parallel dead ends can remain, while isolated pairs near bridges still skip detours.
 
