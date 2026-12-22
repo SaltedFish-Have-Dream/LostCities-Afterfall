@@ -58,6 +58,7 @@ public class DefaultDimensionInfo implements IDimensionInfo {
         return districts;
     }
 
+    /** 初始化当前维度的规划器，路网只需读取一次世界风格中的建筑网格尺寸。 */
     public DefaultDimensionInfo(WorldGenLevel world, LostCityProfile profile, LostCityProfile profileOutside) {
         this.world = world;
         this.seed = world.getSeed();
@@ -67,7 +68,8 @@ public class DefaultDimensionInfo implements IDimensionInfo {
         style = AssetRegistries.WORLDSTYLES.get(world, profile.getWorldStyle());
         districts = DistrictPlanner.create(this);
         streetGenerationMode = LostCityWorldGenData.get(world.getLevel()).getStreetMode(world.getLevel().dimension(), profile.STREET_GENERATION_MODE);
-        streetPlanner = new HierarchicalStreetPlanner(world.getSeed(), world.getLevel().dimension().location().toString(), StreetPlannerSettings.fromProfile(profile));
+        streetPlanner = new HierarchicalStreetPlanner(world.getSeed(), world.getLevel().dimension().location().toString(),
+                StreetPlannerSettings.fromProfile(profile, streetGenerationMode, style.getMultiSettings().areasize()));
         random = ThreadLocal.withInitial(() -> new Random(seed));
         RandomSource randomSource = new LegacyRandomSource(world.getSeed());
         feature = new LostCityTerrainFeature(this, profile, randomSource);

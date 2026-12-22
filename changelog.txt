@@ -1,3 +1,16 @@
+1.20-7.5.13-afterfall.7:
+- Added ADAPTIVE_GRID_V4_1 for staggered side streets and larger continuous building lots. Existing worlds keep their street layout mode.
+
+1.20-7.5.13-afterfall.6:
+- Added opt-in ADAPTIVE_GRID_V4 with shared junctions, local primary routing and straight-through bridge and special area checks.
+
+1.20-7.5.13-afterfall.5:
+- Added ADAPTIVE_GRID_V3_2 for secondary street turns, T-junctions and merged lots while preserving V3 primary roads and local access.
+
+1.20-7.5.13-afterfall.4:
+- Added opt-in ADAPTIVE_GRID_V3 with bounded primary gaps, span-based secondary streets and local through roads, bends and dead ends.
+- Added /lostcities roadmap <radius> for a planning preview.
+
 1.20-7.5.13-afterfall.3:
 - Added V2.1 shared zone grids with one weighted selection per cell. Existing V2 profiles retain independent grids.
 - Changing grid settings or weights can move zones in new chunks. Use a fresh world when comparing layouts.

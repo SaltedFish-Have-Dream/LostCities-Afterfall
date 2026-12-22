@@ -2,7 +2,6 @@ package mcjty.lostcities.worldgen.lost;
 
 import mcjty.lostcities.api.RailChunkType;
 import mcjty.lostcities.config.LostCityProfile;
-import mcjty.lostcities.config.StreetGenerationMode;
 import mcjty.lostcities.setup.Config;
 import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.varia.Counter;
@@ -205,9 +204,9 @@ public class MultiChunk {
                 if (districts != null && !Objects.equals(origin, districts.area(coord))) return false;
                 if (origin != null) {
                     // 园区只避让贯通主干道，未实际生成的次干道和支路不占用建筑用地。
-                    if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
+                    if (provider.getStreetGenerationMode().isPlanned()
                             && DistrictPlanner.throughRoad(provider, coord)) return false;
-                } else if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
+                } else if (provider.getStreetGenerationMode().isPlanned()) {
                     PlannedRoadType roadType = provider.getStreetPlanner().getRoadType(coord.chunkX(), coord.chunkZ());
                     if (profile.MULTI_BUILDING_STREET_CONFLICT.roadBlocks(roadType)) {
                         return false;

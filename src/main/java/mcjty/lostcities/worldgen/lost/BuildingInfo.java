@@ -420,7 +420,7 @@ public class BuildingInfo implements ILostChunkInfo {
         Random rand = getBuildingRandom(chunkX, chunkZ, provider.getSeed());
         // 特殊园区先于道路与建筑抽签确定，只有贯通主路需要查询完整的路口布局。
         boolean specialArea = characteristics.isCity && DistrictPlanner.areaAt(provider, coord) != null;
-        if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
+        if (provider.getStreetGenerationMode().isPlanned()
                 && (!specialArea || DistrictPlanner.throughRoad(provider, coord))) {
             PlannedStreetInfo rawStreet = provider.getStreetPlanner().getStreetInfo(chunkX, chunkZ);
             characteristics.rawPlannedRoadType = rawStreet.roadType();
@@ -583,15 +583,31 @@ public class BuildingInfo implements ILostChunkInfo {
         return b;
     }
 
+    /** 导图复用道路的城市边界裁切，不创建建筑，也不查询真实结构。仅在已判定为城市时调用。 */
+    public static PlannedRoadType previewRoad(ChunkCoord coord, IDimensionInfo provider) {
+        if (!provider.getStreetGenerationMode().isPlanned()) return PlannedRoadType.NONE;
+        if (DistrictPlanner.areaAt(provider, coord) != null && !DistrictPlanner.throughRoad(provider, coord)) {
+            return PlannedRoadType.NONE;
+        }
+        PlannedStreetInfo raw = provider.getStreetPlanner().getStreetInfo(coord.chunkX(), coord.chunkZ());
+        return resolveRoad(coord, provider, getProfile(coord, provider), raw, false);
+    }
+
+    /** 正式生成时先保留结构避让和多区块建筑的最终决定权。 */
     private static PlannedRoadType getEffectivePlannedRoadType(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile,
                                                                 LostChunkCharacteristics characteristics, PlannedStreetInfo rawStreet) {
         if (!characteristics.isCity || !rawStreet.isRoad()) {
             return EffectiveStreetResolver.resolve(rawStreet.roadType(), characteristics.isCity, false, false);
         }
-        // Explicit content and accepted multi-buildings have already been resolved
-        // and always take precedence over the automatic street field.
+        return resolveRoad(coord, provider, profile, rawStreet, characteristics.multiPos.isMulti());
+    }
+
+    /** 街道预览和实际生成共享预设地块与邻接检查，避免对周围建筑递归求值。 */
+    private static PlannedRoadType resolveRoad(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile,
+                                               PlannedStreetInfo rawStreet, boolean multi) {
+        if (!rawStreet.isRoad()) return PlannedRoadType.NONE;
         boolean overridden = City.getPredefinedBuilding(provider, coord) != null || City.getPredefinedStreet(provider, coord) != null
-                || characteristics.multiPos.isMulti();
+                || multi;
         // Avoid one-chunk fragments at tiny city-mask protrusions. This only asks
         // lower-level raw city membership and never final BuildingInfo state.
         boolean connectedCityNeighbor = false;
@@ -605,7 +621,7 @@ public class BuildingInfo implements ILostChunkInfo {
                 }
             }
         }
-        return EffectiveStreetResolver.resolve(rawStreet.roadType(), characteristics.isCity, connectedCityNeighbor, overridden);
+        return EffectiveStreetResolver.resolve(rawStreet.roadType(), true, connectedCityNeighbor, overridden);
     }
 
     /**
@@ -872,7 +888,7 @@ public class BuildingInfo implements ILostChunkInfo {
         // 只在非道路、非建筑的园区内保留自然地表，高速与铁路仍由交通生成器处理。
         naturalLot = isCity && !hasBuilding && plannedRoadType == PlannedRoadType.NONE && !predefinedStreet
                 && DistrictPlanner.areaAt(provider, coord) != null;
-        hierarchicalOpen = !naturalLot && provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
+        hierarchicalOpen = !naturalLot && provider.getStreetGenerationMode().isPlanned()
                 && isCity && !hasBuilding && plannedRoadType == PlannedRoadType.NONE && !predefinedStreet;
 
         int wl;
@@ -1010,7 +1026,7 @@ public class BuildingInfo implements ILostChunkInfo {
 
             doorBlock = getRandomDoor(rand);
             bridgeType = AssetRegistries.PARTS.getOrThrow(provider.getWorld(), cs.getRandomBridge(rand, this.coord));
-            if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
+            if (provider.getStreetGenerationMode().isPlanned()) {
                 Random bridgeRandom = new QualityRandom(provider.getSeed() ^ 0x4c41524745425247L
                         ^ (long) coord.chunkX() * 341873128712L ^ (long) coord.chunkZ() * 132897987541L);
                 String largeBridge = cs.getRandomLargeBridge(bridgeRandom, this.coord);
@@ -1402,7 +1418,7 @@ public class BuildingInfo implements ILostChunkInfo {
      * straight, same-level approach and departure in the same road class.
      */
     public Direction getStreetSlopeDirection() {
-        if (provider.getStreetGenerationMode() != StreetGenerationMode.HIERARCHICAL_GRID_V1
+        if (!provider.getStreetGenerationMode().isPlanned()
                 || !doesRoadExtendTo()) {
             return null;
         }
@@ -1560,7 +1576,7 @@ public class BuildingInfo implements ILostChunkInfo {
         xBridgeTypeCalculated = true;
         xBridgeType = null;
 
-        if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
+        if (provider.getStreetGenerationMode().isPlanned()) {
             PlannedBridgeInfo planned = HierarchicalBridgePlanner.getBridgeInfo(this, Orientation.X);
             if (planned != null) {
                 BuildingInfo endpoint = getBuildingInfo(planned.minimumEndpoint(), provider);
@@ -1632,7 +1648,7 @@ public class BuildingInfo implements ILostChunkInfo {
         zBridgeTypeCalculated = true;
         zBridgeType = null;
 
-        if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
+        if (provider.getStreetGenerationMode().isPlanned()) {
             PlannedBridgeInfo planned = HierarchicalBridgePlanner.getBridgeInfo(this, Orientation.Z);
             if (planned != null) {
                 BuildingInfo endpoint = getBuildingInfo(planned.minimumEndpoint(), provider);
@@ -1788,7 +1804,7 @@ public class BuildingInfo implements ILostChunkInfo {
     // Return true if the road from a neighbouring chunk can extend into this chunk
     public boolean doesRoadExtendTo() {
         if (naturalLot) return false;
-        if (provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1) {
+        if (provider.getStreetGenerationMode().isPlanned()) {
             return isCity && !hasBuilding && (isPlannedRoad() || predefinedStreet);
         }
         boolean b = isCity && !hasBuilding;

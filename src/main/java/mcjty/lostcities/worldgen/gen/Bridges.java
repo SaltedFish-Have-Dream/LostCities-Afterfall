@@ -1,7 +1,6 @@
 package mcjty.lostcities.worldgen.gen;
 
 import mcjty.lostcities.api.ILostCities;
-import mcjty.lostcities.config.StreetGenerationMode;
 import mcjty.lostcities.editor.ChunkPartData;
 import mcjty.lostcities.worldgen.ChunkDriver;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
@@ -39,7 +38,7 @@ public class Bridges {
         ChunkDriver driver = feature.getDriver();
         // Legacy bridge parts were authored one block above the old street
         // surface. Wide planned bridges share the large-street surface level.
-        int bridgeLevel = info.provider.getStreetGenerationMode() == StreetGenerationMode.HIERARCHICAL_GRID_V1
+        int bridgeLevel = info.provider.getStreetGenerationMode().isPlanned()
                 ? info.profile.GROUNDLEVEL
                 : info.profile.GROUNDLEVEL + 1;
         Transform transform = orientation == Orientation.X ? Transform.ROTATE_NONE : Transform.MIRROR_90_X;

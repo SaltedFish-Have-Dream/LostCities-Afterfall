@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
- * Pure, order-independent HIERARCHICAL_GRID_V1 road field.
+ * 按世界坐标确定的 V1、V3 和 V4 路网。
  *
  * This class deliberately knows nothing about cities or buildings. Callers clip
  * the mathematical field to the city mask. A future bridge planner can therefore
@@ -29,6 +29,15 @@ public final class HierarchicalStreetPlanner {
     private static final long TERTIARY_ORIGIN_SALT = 0x52ae901bd4763cf8L;
     private static final long TERTIARY_LENGTH_SALT = 0x6c03f1a984d27be5L;
 
+    // V3 的形状抽签不消耗 V1 点位随机流。
+    private static final long SHAPE_SALT = 0x291c467d91a78053L;
+    // V3.2 专用随机流，保持主路和支路原有种子。
+    private static final long MERGE_SALT = 0x37b892a3b9a64117L;
+    private static final long JUNCTION_SALT = 0x18523a9dc7f81061L;
+    // V4 专用的街口、幅度和路径随机流，旧版本的随机值不变。
+    private static final long PORT_SALT = 0x35cbf2481a79d062L;
+    private static final long OFFSET_SALT = 0x295fee8b02a4ca35L;
+    private static final long ROUTE_SALT = 0x73a9045c81bddef2L;
     private static final int LAYOUT_CACHE_SIZE = 4096;
 
     private final AtomicReferenceArray<CachedLayout> layoutCache = new AtomicReferenceArray<>(LAYOUT_CACHE_SIZE);
@@ -74,14 +83,54 @@ public final class HierarchicalStreetPlanner {
                 block.secondaryX, block.secondaryZ, raw.tertiary);
     }
 
+    /** 先保留主干道，再检查次干道的局部裁剪，支路仍按原始子街区生成。 */
     private RawRoad rawAt(int chunkX, int chunkZ) {
         BlockLayout block = getBlockLayout(chunkX, chunkZ);
-        boolean verticalPrimary = isVerticalPrimary(chunkX);
-        boolean horizontalPrimary = isHorizontalPrimary(chunkZ);
-        if (verticalPrimary || horizontalPrimary) {
+        if (block.routes != null) {
+            PrimaryRoutes frame = block.routes;
+            if (frame.contains(chunkX, chunkZ)) return new RawRoad(PlannedRoadType.PRIMARY, block, null);
+            // 偏移后地块可能属于原网格另一侧。越过最大偏移 3 格，直接查询正确的缓存条目。
+            int ownerX = chunkX < frame.west().at(chunkZ) ? block.westX - 4
+                    : chunkX > frame.east().at(chunkZ) ? block.eastX + 4 : chunkX;
+            int ownerZ = chunkZ < frame.north().at(chunkX) ? block.northZ - 4
+                    : chunkZ > frame.south().at(chunkX) ? block.southZ + 4 : chunkZ;
+            if (ownerX != chunkX || ownerZ != chunkZ) block = getBlockLayout(ownerX, ownerZ);
+            // 缩进带沿法向延长接边的次干道和支路。最外一排不含平行道路，角部留给建筑。
+            int x = Math.max(block.westX + 1, Math.min(chunkX, block.eastX - 1));
+            int z = Math.max(block.northZ + 1, Math.min(chunkZ, block.southZ - 1));
+            RawRoad road = interior(block, x, z);
+            if ((x == chunkX && z == chunkZ) || road.roadType != PlannedRoadType.TERTIARY) return road;
+            // 支路延长段沿原路编号指向内部，确保调试输出中的线段包含当前区块。
+            int dx = Integer.compare(x, chunkX);
+            int dz = Integer.compare(z, chunkZ);
+            RoadDirection direction = dx > 0 ? RoadDirection.EAST : dx < 0 ? RoadDirection.WEST
+                    : dz > 0 ? RoadDirection.SOUTH : RoadDirection.NORTH;
+            int distance = 1;
+            while (distance < 4 && !block.routes.contains(chunkX - dx * distance, chunkZ - dz * distance)) distance++;
+            return new RawRoad(road.roadType, block, new TertiaryRoadSegment(road.tertiary.id(),
+                    chunkX - dx * distance, chunkZ - dz * distance, direction,
+                    distance + Math.abs(chunkX - x) + Math.abs(chunkZ - z) - 1));
+        }
+        if (isVerticalPrimary(chunkX) || isHorizontalPrimary(chunkZ)) {
             return new RawRoad(PlannedRoadType.PRIMARY, block, null);
         }
+        return interior(block, chunkX, chunkZ);
+    }
+
+    /** V4.1 按实际分隔段查询。旧版保留整条轴线减去裁剪段的语义。 */
+    private RawRoad interior(BlockLayout block, int chunkX, int chunkZ) {
+        if (block.subdivision != null) {
+            // 分隔线上返回内部节点，其他位置只需查询所属叶子中的一条支路。
+            StreetSubdivision.Node node = block.subdivision.locate(chunkX, chunkZ);
+            if (node.split()) return new RawRoad(PlannedRoadType.SECONDARY, block, null);
+            TertiaryRoadSegment segment = node.segmentAt(chunkX, chunkZ);
+            return new RawRoad(segment == null ? PlannedRoadType.NONE : PlannedRoadType.TERTIARY, block, segment);
+        }
         if (block.secondaryX.contains(chunkX) || block.secondaryZ.contains(chunkZ)) {
+            // 释放的次干道地块交还建筑生成，不在原分隔线上重新抽取支路。
+            for (SecondaryGap gap : block.gaps) {
+                if (gap.removes(chunkX, chunkZ)) return new RawRoad(PlannedRoadType.NONE, block, null);
+            }
             return new RawRoad(PlannedRoadType.SECONDARY, block, null);
         }
         TertiaryRoadSegment tertiary = getTertiarySegment(block, chunkX, chunkZ);
@@ -111,6 +160,7 @@ public final class HierarchicalStreetPlanner {
         return layout;
     }
 
+    /** 使用相邻已激活轴线的实际距离分割街区。 */
     private BlockLayout computeBlockLayout(int candidateX, int candidateZ) {
         int blockX = findActiveAtOrBefore(candidateX, true);
         int blockZ = findActiveAtOrBefore(candidateZ, false);
@@ -120,20 +170,214 @@ public final class HierarchicalStreetPlanner {
         int northZ = candidateCoordinate(primaryOffsetZ, blockZ, settings.primarySpacingZ());
         int eastX = candidateCoordinate(primaryOffsetX, nextBlockX, settings.primarySpacingX());
         int southZ = candidateCoordinate(primaryOffsetZ, nextBlockZ, settings.primarySpacingZ());
+        // V4 取四条共边的内包矩形，避免折线压过内街。边缘通路在逐地块查询时接长。
+        PrimaryRoutes routes = null;
+        if (settings.routedPrimary()) {
+            routes = routes(blockX, blockZ, nextBlockX, nextBlockZ, westX, northZ, eastX, southZ);
+            westX = routes.west().max();
+            northZ = routes.north().max();
+            eastX = routes.east().min();
+            southZ = routes.south().min();
+        }
         int spacingX = eastX - westX;
         int spacingZ = southZ - northZ;
         double density = unitDouble(hash(DENSITY_SALT, blockX, blockZ, 0));
-        int countX = selectCount(settings.secondaryMinCountX(), settings.secondaryMaxCountX(), density,
+        int countX = selectCount(spacingX, settings.secondaryMinCountX(), settings.secondaryMaxCountX(), density,
                 hash(SECONDARY_X_COUNT_SALT, blockX, blockZ, 0));
-        int countZ = selectCount(settings.secondaryMinCountZ(), settings.secondaryMaxCountZ(), density,
+        int countZ = selectCount(spacingZ, settings.secondaryMinCountZ(), settings.secondaryMaxCountZ(), density,
                 hash(SECONDARY_Z_COUNT_SALT, blockX, blockZ, 0));
+        // 每向仅一条线时保留 V4 的直角弯候选，避免所有街区都必须有一条贯穿的直路。
+        boolean corner = settings.lotGridSize() > 0 && countX == 1 && countZ == 1
+                && unitDouble(hash(JUNCTION_SALT, blockX, blockZ, 0)) < 0.30;
+        if (settings.lotGridSize() > 0 && !corner) {
+            // 种子锚定实际街区，跨候选格重算得到同一棵树。缓存不保留评分时的临时数据。
+            StreetSubdivision subdivision = new StreetSubdivision(this, routes, westX, northZ, eastX, southZ);
+            StreetSubdivision.Node root = subdivision.plan(countX, countZ, hash(0x5355424449563431L, blockX, blockZ, 0));
+            return new BlockLayout(blockX, blockZ, westX, northZ, eastX, southZ, density,
+                    subdivision.axesX(), subdivision.axesZ(), List.of(), routes, root);
+        }
         List<Integer> secondaryX = selectSecondaryPositions(blockX, blockZ, westX, spacingX, countX,
                 SECONDARY_X_POSITION_SALT);
         List<Integer> secondaryZ = selectSecondaryPositions(blockX, blockZ, northZ, spacingZ, countZ,
                 SECONDARY_Z_POSITION_SALT);
-        return new BlockLayout(blockX, blockZ, westX, northZ, eastX, southZ, density, secondaryX, secondaryZ);
+        // 将不可变裁剪结果与布局一并缓存，负坐标也按实际主干道围成的街区抽签。
+        List<SecondaryGap> gaps = settings.irregularSecondary()
+                ? secondaryGaps(blockX, blockZ, westX, northZ, eastX, southZ, secondaryX, secondaryZ) : List.of();
+        return new BlockLayout(blockX, blockZ, westX, northZ, eastX, southZ, density, secondaryX, secondaryZ, gaps, routes, null);
     }
 
+    /** 仅两个相邻街区的公共节点决定共边，局部缓存冲突不会影响路径。 */
+    private PrimaryRoutes routes(int bx, int bz, int nx, int nz, int west, int north, int east, int south) {
+        // 对同一交点，横轴的偏移修改 Z，纵轴的偏移修改 X。
+        int x00 = west + displacement(bx, bz, true);
+        int x01 = west + displacement(bx, nz, true);
+        int x10 = east + displacement(nx, bz, true);
+        int x11 = east + displacement(nx, nz, true);
+        int z00 = north + displacement(bz, bx, false);
+        int z10 = north + displacement(bz, nx, false);
+        int z01 = south + displacement(nz, bx, false);
+        int z11 = south + displacement(nz, nx, false);
+        // 相邻街区用相同起点、终点和方向盐。路口间的每条边只依赖两个端点。
+        return new PrimaryRoutes(
+                PrimaryRoutes.route(z00, z01, x00, x01, north, south, hash(ROUTE_SALT, bx, bz, 0)),
+                PrimaryRoutes.route(x00, x10, z00, z10, west, east, hash(ROUTE_SALT, bx, bz, 1)),
+                PrimaryRoutes.route(z10, z11, x10, x11, north, south, hash(ROUTE_SALT, nx, bz, 0)),
+                PrimaryRoutes.route(x01, x11, z01, z11, west, east, hash(ROUTE_SALT, bx, nz, 1)));
+    }
+
+    /** 短路两端共用偏移。连续可选线已经受 V3 限制，每一组至多三个节点。 */
+    private int displacement(int line, int along, boolean vertical) {
+        int step = vertical ? settings.primarySpacingZ() : settings.primarySpacingX();
+        int across = vertical ? settings.primarySpacingX() : settings.primarySpacingZ();
+        // 长度小于 18 时，两端各留 6 区块再加两个最大偏移可能放不下转弯。
+        if (step < 18) {
+            // 奇数是可选线。若强制线的上一个可选点已激活，就回到同组首个强制点。
+            if (Math.floorMod(along, 2) != 0) along--;
+            else if (isActivePrimaryCandidate(along - 1, !vertical)) along -= 2;
+        }
+        int axis = vertical ? 1 : 0;
+        if (unitDouble(hash(PORT_SALT, line, along, axis)) >= 0.30) return 0;
+        // 每条线只选一个方向和幅度，防止跨段正负反转产生 6 区块横移。
+        long roll = hash(OFFSET_SALT, line, 0, axis);
+        // 极小间距取 2，保证两条相邻路之间有净空，并为转向预留直行段。
+        int width = across < 11 || (roll & 1) == 0 ? 2 : 3;
+        return (roll & 2) == 0 ? width : -width;
+    }
+
+    /** 查询真实主路，避免把历史网格轴线当成桥梁或园区的直行路。 */
+    public boolean primaryAt(int x, int z) {
+        if (!settings.routedPrimary()) return isVerticalPrimary(x) || isHorizontalPrimary(z);
+        return getBlockLayout(x, z).routes.contains(x, z);
+    }
+
+    /** 桥面及园区内需沿指定轴双向接通，直角弯不能用直桥连接。 */
+    public boolean straightPrimary(int x, int z, boolean horizontal) {
+        if (!settings.routedPrimary()) return horizontal ? isHorizontalPrimary(z) : isVerticalPrimary(x);
+        int dx = horizontal ? 1 : 0;
+        int dz = horizontal ? 0 : 1;
+        return primaryAt(x, z) && primaryAt(x - dx, z - dz) && primaryAt(x + dx, z + dz);
+    }
+
+    /** V3.2 仅在布局缓存未命中时决定删去哪几段，坐标均为区块。 */
+    private List<SecondaryGap> secondaryGaps(int bx, int bz, int west, int north, int east, int south,
+                                              List<Integer> xs, List<Integer> zs) {
+        // 单轴路网没有可供转向的交点，保留原来唯一的穿行方向。
+        if (xs.isEmpty() || zs.isEmpty()) return List.of();
+        List<SecondaryGap> gaps = new ArrayList<>();
+        // 复用 V3 的支路抽签，先锁定入口与贯通出口所在的整段次干道。
+        List<Contact> contacts = branchContacts(bx, bz, west, north, east, south, xs, zs);
+        long choice = hash(MERGE_SALT, bx, bz, 0);
+        // 两轴各有至少两条次干道才有内部环路。移除至多一条内部边，保留绕行路径。
+        SecondaryGap merge = null;
+        if (xs.size() >= 2 && zs.size() >= 2 && unitDouble(choice) < 0.15) {
+            // 从两个方向中抽取一条完整的内部分隔线段，不截断中间的支路。
+            boolean across = (choice & 1) == 0;
+            int i = floorModHash(mix64(choice), xs.size() - (across ? 1 : 0));
+            int j = floorModHash(mix64(~choice), zs.size() - (across ? 0 : 1));
+            SecondaryGap divider = across ? new SecondaryGap(xs.get(i), zs.get(j), xs.get(i + 1), zs.get(j))
+                    : new SecondaryGap(xs.get(i), zs.get(j), xs.get(i), zs.get(j + 1));
+            if (divider.clear(contacts)) {
+                gaps.add(divider);
+                merge = divider;
+            }
+        }
+        // 随机选一个角，保留至少一条接主干道的通路，避免内部形成孤环。
+        int anchorX = (choice & 2) == 0 ? 0 : xs.size() - 1;
+        int anchorZ = (choice & 4) == 0 ? 0 : zs.size() - 1;
+        for (int i = 0; i < xs.size(); i++) {
+            int x = xs.get(i);
+            for (int j = 0; j < zs.size(); j++) {
+                int z = zs.get(j);
+                // 合并线段的两个端点已经是丁字路口，禁止重复裁剪。
+                if (merge != null && merge.covers(x, z)) continue;
+                long roll = hash(JUNCTION_SALT, bx, bz, i * 257 + j);
+                double chance = unitDouble(roll);
+                if (chance >= 0.55) continue;
+                // 只裁外侧末段。单行或单列时两个方向均可选，优先保留有支路的方向。
+                SecondaryGap horizontal = outerGap(x, z, i, xs.size(), west, east, true, (roll & 1) == 0, contacts);
+                SecondaryGap vertical = outerGap(x, z, j, zs.size(), north, south, false, (roll & 2) == 0, contacts);
+                // 两条相邻外臂同时可裁时形成直角弯，保底角在双轴多线时至少保留一臂。
+                boolean anchor = i == anchorX && j == anchorZ && xs.size() > 1 && zs.size() > 1;
+                if (chance < 0.30 && !anchor && horizontal != null && vertical != null) {
+                    gaps.add(horizontal);
+                    gaps.add(vertical);
+                } else {
+                    // 转弯受限则尝试提前结束一条次干道，让另一条直行。
+                    SecondaryGap stop = vertical == null || (horizontal != null && (roll & 4) == 0) ? horizontal : vertical;
+                    if (stop != null) gaps.add(stop);
+                }
+            }
+        }
+        return List.copyOf(gaps);
+    }
+
+    /** 按随机顺序检查通往两侧主路的末段，绝不跨过另一个次干道交点。 */
+    private static SecondaryGap outerGap(int x, int z, int index, int count, int low, int high,
+                                         boolean horizontal, boolean lowFirst, List<Contact> contacts) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            boolean before = attempt == 0 ? lowFirst : !lowFirst;
+            if (index != (before ? 0 : count - 1)) continue;
+            int line = before ? low : high;
+            SecondaryGap gap = horizontal ? new SecondaryGap(Math.min(line, x), z, Math.max(line, x), z)
+                    : new SecondaryGap(x, Math.min(line, z), x, Math.max(line, z));
+            if (gap.clear(contacts)) return gap;
+        }
+        return null;
+    }
+
+    /** 按旧子街区边界计算支路端点，避免修改支路入口、长度或随机种子。 */
+    private List<Contact> branchContacts(int bx, int bz, int west, int north, int east, int south,
+                                         List<Integer> xs, List<Integer> zs) {
+        List<Contact> contacts = new ArrayList<>();
+        for (int i = 0; i <= xs.size(); i++) {
+            int x0 = i == 0 ? west : xs.get(i - 1);
+            int x1 = i == xs.size() ? east : xs.get(i);
+            for (int j = 0; j <= zs.size(); j++) {
+                int z0 = j == 0 ? north : zs.get(j - 1);
+                int z1 = j == zs.size() ? south : zs.get(j);
+                long id = hash(TERTIARY_CHANCE_SALT, bx, bz, i * 257 + j);
+                if (unitDouble(id) >= settings.tertiaryChance()) continue;
+                Branch path = localBranch(id, x0, x1, z0, z1);
+                if (path == null) continue;
+                TertiaryRoadSegment first = path.first;
+                contacts.add(new Contact(first.originX(), first.originZ()));
+                // 末格再向前一步才是相接道路。尽头路的这个位置仍在地块内，不会命中分隔线。
+                TertiaryRoadSegment last = path.exit == null ? first : path.exit;
+                contacts.add(new Contact(last.originX() + last.direction().stepX() * (last.length() + 1),
+                        last.originZ() + last.direction().stepZ() * (last.length() + 1)));
+            }
+        }
+        return contacts;
+    }
+
+    /** 同一路径的两段共享原有支路编号，直路没有第二段。 */
+    record Branch(TertiaryRoadSegment first, TertiaryRoadSegment exit) { }
+
+    /** 支路与上级道路的接点。 */
+    private record Contact(int x, int z) { }
+
+    /** 待移除的横向或纵向线段。端点保留为原有路口。 */
+    public record SecondaryGap(int x0, int z0, int x1, int z1) {
+        /** 含端点的范围供布局阶段排除重复裁剪和支路接点。 */
+        private boolean covers(int x, int z) {
+            return x >= x0 && x <= x1 && z >= z0 && z <= z1;
+        }
+
+        /** 仅无支路接入的路段可以合并。 */
+        private boolean clear(List<Contact> contacts) {
+            for (Contact c : contacts) {
+                if (covers(c.x, c.z)) return false;
+            }
+            return true;
+        }
+
+        /** 查询时只移除两个路口间的地块，不改动端点。 */
+        private boolean removes(int x, int z) {
+            return covers(x, z) && (x != x0 || z != z0) && (x != x1 || z != z1);
+        }
+    }
+
+    /** 判断坐标是否落在纵向主干道上。 */
     public boolean isVerticalPrimary(int chunkX) {
         long relative = (long) chunkX - primaryOffsetX;
         if (Math.floorMod(relative, settings.primarySpacingX()) != 0) {
@@ -152,13 +396,22 @@ public final class HierarchicalStreetPlanner {
         return isActivePrimaryCandidate(candidate, false);
     }
 
+    /** V3 两条强制轴之间最多一个可选轴，相邻候选仅保留局部低点。 */
     private boolean isActivePrimaryCandidate(int candidate, boolean xAxis) {
         if (Math.floorMod(candidate, settings.primaryForceEvery()) == 0) {
             return true;
         }
         long salt = xAxis ? PRIMARY_X_ACTIVATION_SALT : PRIMARY_Z_ACTIVATION_SALT;
-        return unitDouble(hash(salt, xAxis ? candidate : 0, xAxis ? 0 : candidate, 0))
-                < settings.primaryOptionalChance();
+        double roll = primaryRoll(salt, xAxis, candidate);
+        if (roll >= settings.primaryOptionalChance()) return false;
+        // V1 原样接受。V3 只比较两侧可选线，平局取坐标较小的轴，无递归。
+        return !settings.adaptive() || (roll < primaryRoll(salt, xAxis, candidate + 2)
+                && roll <= primaryRoll(salt, xAxis, candidate - 2));
+    }
+
+    /** 按全轴坐标取样，保证同一主干道在街区交界处连续。 */
+    private double primaryRoll(long salt, boolean xAxis, int candidate) {
+        return unitDouble(hash(salt, xAxis ? candidate : 0, xAxis ? 0 : candidate, 0));
     }
 
     private int findActiveAtOrBefore(int candidate, boolean xAxis) {
@@ -185,7 +438,18 @@ public final class HierarchicalStreetPlanner {
         return Math.toIntExact((long) offset + (long) candidate * spacing);
     }
 
-    private int selectCount(int minimum, int maximum, double density, long variationHash) {
+    /** V3 按街区和方向选择 8～12 区块的目标跨度，实际条数还受可用空间和配置限制。 */
+    private int selectCount(int span, int minimum, int maximum, double density, long variationHash) {
+        if (settings.adaptive()) {
+            // 横纵独立选目标跨度，避免每个 24 区块街区都切成完全相同的九宫格。
+            int target = 8 + floorModHash(variationHash, 5);
+            // 段数按最接近的整数取值。跨度达到 12 时至少分一次，再服从用户上限。
+            int splits = Math.max(span >= 12 ? 1 : 0, (span + target / 2) / target - 1);
+            int desired = Math.max(minimum, Math.min(maximum, splits));
+            // 先扣除两侧主路的安全距离，再算能放下多少条线。
+            int space = span - 2 * settings.minimumEdgeDistance();
+            return space < 0 ? 0 : Math.min(desired, 1 + space / settings.minimumRoadSeparation());
+        }
         if (minimum == maximum) {
             return minimum;
         }
@@ -196,6 +460,7 @@ public final class HierarchicalStreetPlanner {
         return Math.min(maximum, count);
     }
 
+    /** V3 在等分点附近错位，V1 保留原候选排序。 */
     private List<Integer> selectSecondaryPositions(int blockX, int blockZ, int start, int spacing, int desired, long salt) {
         if (desired == 0) {
             return List.of();
@@ -205,10 +470,26 @@ public final class HierarchicalStreetPlanner {
         if (first > last) {
             return List.of();
         }
+        if (settings.adaptive()) {
+            List<Integer> positions = new ArrayList<>(desired);
+            int separation = settings.minimumRoadSeparation();
+            for (int i = 1; i <= desired; i++) {
+                // 取最接近等分点的整数，再根据街区与方向偏移一格。
+                int center = Math.round((float) i * spacing / (desired + 1));
+                int offset = floorModHash(hash(salt, blockX, blockZ, i), 3) - 1;
+                // 给后续线预留最小间距，防止挤到同一侧。
+                int latest = last - (desired - i) * separation;
+                int local = Math.max(first, Math.min(latest, center + offset));
+                positions.add(start + local);
+                first = local + separation;
+            }
+            return List.copyOf(positions);
+        }
         List<Integer> candidates = new ArrayList<>();
         for (int local = first; local <= last; local++) {
             candidates.add(local);
         }
+        // 旧版按无符号随机值排序，相同时按坐标排序。
         candidates.sort((a, b) -> {
             int comparison = Long.compareUnsigned(hash(salt, blockX, blockZ, a), hash(salt, blockX, blockZ, b));
             return comparison != 0 ? comparison : Integer.compare(a, b);
@@ -230,9 +511,11 @@ public final class HierarchicalStreetPlanner {
             }
         }
         selected.sort(Comparator.naturalOrder());
+        // 将相对位置转换为世界区块坐标。
         return selected.stream().map(local -> start + local).toList();
     }
 
+    /** 子街区共享同一个形状与入口，查询顺序不改变路径。 */
     private TertiaryRoadSegment getTertiarySegment(BlockLayout block, int chunkX, int chunkZ) {
         List<Integer> xRoads = new ArrayList<>(block.secondaryX.size() + 2);
         xRoads.add(block.westX);
@@ -257,6 +540,12 @@ public final class HierarchicalStreetPlanner {
             return null;
         }
 
+        if (settings.adaptive()) {
+            Branch path = localBranch(identity, x0, x1, z0, z1);
+            if (path == null) return null;
+            // 保留原有按当前区块选择转弯段的语义。
+            return path.exit != null && path.exit.contains(chunkX, chunkZ) ? path.exit : path.first;
+        }
         RoadDirection direction = selectTertiaryDirection(block, cellX, cellZ, x0, x1, z0, z1);
         if (direction == null) {
             return null;
@@ -293,6 +582,70 @@ public final class HierarchicalStreetPlanner {
                     block.blockX, block.blockZ, cellX * 257 + cellZ), originMax - originMin + 1);
         }
         return new TertiaryRoadSegment(identity, originX, originZ, direction, length);
+    }
+
+    /** V3 每个子街区至多一条支路。以入口为局部原点，长轴朝内，横轴沿路边。 */
+    Branch localBranch(long id, int x0, int x1, int z0, int z1) {
+        TertiaryRoadSegment exit = null;
+        int min = settings.tertiaryMinLength();
+        int max = settings.tertiaryMaxLength();
+        // 两侧各留一排建筑，小巷不挤在已有道路旁。
+        if (max < min || x1 - x0 < 4 || z1 - z0 < 4) return null;
+        // 三类路径独立于原有街区概率。优先在可放下的方向尝试贯通。
+        int shape = floorModHash(mix64(id ^ SHAPE_SALT), 3);
+        long side = mix64(id ^ TERTIARY_SIDE_SALT);
+        boolean vertical = (side & 1) == 0;
+        int width = x1 - x0, depth = z1 - z0;
+        // 贯通时只计两条已有道路之间的区块。先尝试随机方向，再尝试另一轴。
+        if (shape == 0) {
+            boolean acrossX = width - 1 >= min && width - 1 <= max;
+            boolean acrossZ = depth - 1 >= min && depth - 1 <= max;
+            if (acrossX || acrossZ) {
+                vertical = acrossZ && (!acrossX || vertical);
+            } else {
+                shape = 2;
+            }
+        }
+        // 尽头路不能意外接上对街。当前轴太短时换另一个方向。
+        if (shape == 2 && (vertical ? depth : width) - 2 < min) vertical = !vertical;
+        int along = vertical ? depth : width;
+        int across = vertical ? width : depth;
+        boolean forward = (side & 2) == 0;
+        // 先按入口所在边决定前进方向，两个轴的随机选择沿用同一形状种子。
+        RoadDirection inward = vertical ? (forward ? RoadDirection.SOUTH : RoadDirection.NORTH)
+                : (forward ? RoadDirection.EAST : RoadDirection.WEST);
+        int start = vertical ? (forward ? z0 : z1) : (forward ? x0 : x1);
+        int low = vertical ? x0 : z0;
+        long position = mix64(id ^ TERTIARY_ORIGIN_SALT);
+        long lengthRoll = mix64(id ^ TERTIARY_LENGTH_SALT);
+        int offset = 2 + floorModHash(position, across - 3);
+        int length = along - 1;
+        if (shape == 1 && max >= 3 && min <= along + across - 5) {
+            // 入口到转角至少两格，转角到侧边至少两格，转角只计一次。
+            int shortest = Math.max(3, min);
+            int longest = Math.min(max, along + across - 5);
+            int total = shortest + floorModHash(lengthRoll, longest - shortest + 1);
+            // 两段共同满足预留边距，避免折返到原路或截断在空地。
+            int firstMin = Math.max(2, total + 1 - (across - 2));
+            int firstMax = Math.min(along - 2, total - 1);
+            length = firstMin + floorModHash(position, firstMax - firstMin + 1);
+            int second = total - length;
+            boolean positive = (side & 4) == 0;
+            offset = positive ? across - second - 1 : second + 1;
+            // 第二段从转角后第一格开始，仅对命中该段的区块返回横向信息。
+            int bend = start + (forward ? length : -length);
+            RoadDirection turn = vertical ? (positive ? RoadDirection.EAST : RoadDirection.WEST)
+                    : (positive ? RoadDirection.SOUTH : RoadDirection.NORTH);
+            exit = new TertiaryRoadSegment(id, vertical ? low + offset : bend,
+                    vertical ? bend : low + offset, turn, second);
+        } else if (shape != 0) {
+            // 无法贯通或转弯时保留短尽头路，最末一格留给建筑。
+            int limit = Math.min(max, along - 2);
+            if (limit < min) return null;
+            length = min + floorModHash(lengthRoll, limit - min + 1);
+        }
+        return new Branch(new TertiaryRoadSegment(id, vertical ? low + offset : start,
+                vertical ? start : low + offset, inward, length), exit);
     }
 
     private RoadDirection selectTertiaryDirection(BlockLayout block, int cellX, int cellZ,
@@ -337,7 +690,8 @@ public final class HierarchicalStreetPlanner {
         return (int) Math.floorMod(hash, (long) modulus);
     }
 
-    private static double unitDouble(long hash) {
+    /** 取高 53 位映射到半开单位区间。 */
+    static double unitDouble(long hash) {
         return (hash >>> 11) * 0x1.0p-53;
     }
 
@@ -350,7 +704,8 @@ public final class HierarchicalStreetPlanner {
         return mix64(hash);
     }
 
-    private static long mix64(long value) {
+    /** 将坐标或路径种子混合，不依赖随机调用顺序。 */
+    static long mix64(long value) {
         value = (value ^ (value >>> 30)) * 0xbf58476d1ce4e5b9L;
         value = (value ^ (value >>> 27)) * 0x94d049bb133111ebL;
         return value ^ (value >>> 31);
@@ -369,6 +724,9 @@ public final class HierarchicalStreetPlanner {
             int southZ,
             double density,
             List<Integer> secondaryX,
-            List<Integer> secondaryZ
+            List<Integer> secondaryZ,
+            List<SecondaryGap> gaps,
+            PrimaryRoutes routes,
+            StreetSubdivision.Node subdivision
     ) { }
 }

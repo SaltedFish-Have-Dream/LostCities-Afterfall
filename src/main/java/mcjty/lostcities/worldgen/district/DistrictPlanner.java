@@ -136,8 +136,8 @@ public final class DistrictPlanner {
     /** 只有主干轴两端都接普通城市才贯通，不在独立园区内生成支路。 */
     public static boolean throughRoad(IDimensionInfo provider, ChunkCoord pos) {
         var roads = provider.getStreetPlanner();
-        return (roads.isVerticalPrimary(pos.chunkX()) && crosses(provider, pos, 0, 1))
-                || (roads.isHorizontalPrimary(pos.chunkZ()) && crosses(provider, pos, 1, 0));
+        return (roads.straightPrimary(pos.chunkX(), pos.chunkZ(), false) && crosses(provider, pos, 0, 1))
+                || (roads.straightPrimary(pos.chunkX(), pos.chunkZ(), true) && crosses(provider, pos, 1, 0));
     }
 
     /** 双向沿主干轴查找连续园区段，限制总跨度以免超大园区触发无界扫描。 */
@@ -146,7 +146,8 @@ public final class DistrictPlanner {
         for (int sign = -1; sign <= 1; sign += 2) {
             ChunkCoord q = pos.offset(dx * sign, dz * sign);
             while (areaAt(provider, q) != null) {
-                if (++length > 32) return false;
+                // 每个园区区块都要同向贯通，防止折线中途离开主路后仍沿旧轴放行。
+                if (++length > 32 || !provider.getStreetPlanner().straightPrimary(q.chunkX(), q.chunkZ(), dx != 0)) return false;
                 q = q.offset(dx * sign, dz * sign);
             }
             // 首个非园区地块必须属于普通城市，遇到荒野即中止。

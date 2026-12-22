@@ -1,7 +1,6 @@
 package mcjty.lostcities.worldgen.street;
 
 import mcjty.lostcities.config.LostCityProfile;
-import mcjty.lostcities.config.StreetGenerationMode;
 import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
@@ -22,7 +21,7 @@ public final class HierarchicalBridgePlanner {
     }
 
     public static PlannedBridgeInfo getBridgeInfo(BuildingInfo source, Orientation orientation) {
-        if (source.provider.getStreetGenerationMode() != StreetGenerationMode.HIERARCHICAL_GRID_V1
+        if (!source.provider.getStreetGenerationMode().isPlanned()
                 || source.isCity || !isPrimaryForOrientation(source.provider, source.coord, orientation)) {
             return null;
         }
@@ -83,6 +82,7 @@ public final class HierarchicalBridgePlanner {
                 && provider.getStreetPlanner().getRoadType(coord.chunkX(), coord.chunkZ()) == PlannedRoadType.PRIMARY;
     }
 
+    /** 只允许连续直行的水面区块，双轴交点仍沿用旧版方向优先级。 */
     private static boolean isGapChunk(BuildingInfo source, ChunkCoord coord, Orientation orientation) {
         IDimensionInfo provider = source.provider;
         LostCityProfile profile = BuildingInfo.getProfile(coord, provider);
@@ -91,7 +91,8 @@ public final class HierarchicalBridgePlanner {
         }
 
         HierarchicalStreetPlanner planner = provider.getStreetPlanner();
-        boolean intersection = planner.isHorizontalPrimary(coord.chunkZ()) && planner.isVerticalPrimary(coord.chunkX());
+        boolean intersection = planner.straightPrimary(coord.chunkX(), coord.chunkZ(), true)
+                && planner.straightPrimary(coord.chunkX(), coord.chunkZ(), false);
         if (intersection && orientation != preferredIntersectionOrientation(provider)) {
             return false;
         }
@@ -102,11 +103,10 @@ public final class HierarchicalBridgePlanner {
                 || provider.getHeightmap(coord).getHeight() < source.waterLevel;
     }
 
+    /** 按真实道路双向接通情况挑选直桥，旧模式仍按轴线判断。 */
     private static boolean isPrimaryForOrientation(IDimensionInfo provider, ChunkCoord coord, Orientation orientation) {
         HierarchicalStreetPlanner planner = provider.getStreetPlanner();
-        return orientation == Orientation.X
-                ? planner.isHorizontalPrimary(coord.chunkZ())
-                : planner.isVerticalPrimary(coord.chunkX());
+        return planner.straightPrimary(coord.chunkX(), coord.chunkZ(), orientation == Orientation.X);
     }
 
     private static Orientation preferredIntersectionOrientation(IDimensionInfo provider) {
