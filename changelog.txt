@@ -1,3 +1,9 @@
+1.20-7.5.13-afterfall.13:
+- Added ADAPTIVE_GRID_V4_4_2 with a five-chunk minimum on both inside dimensions. Short parallel dead ends can remain, while isolated pairs near bridges still skip detours.
+
+1.20-7.5.13-afterfall.12:
+- Added ADAPTIVE_GRID_V4_4_1 to prevent U-shaped detours to isolated road fragments and trim closely spaced parallel secondary dead ends.
+
 1.20-7.5.13-afterfall.11:
 - Added ADAPTIVE_GRID_V4_4. Newly enclosed blocks now span at least four chunks in each direction by default. Short road repairs and secondary bridges respect that limit.
 

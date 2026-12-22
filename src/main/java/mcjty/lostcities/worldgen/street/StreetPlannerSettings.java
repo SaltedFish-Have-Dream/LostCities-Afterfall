@@ -25,7 +25,9 @@ public record StreetPlannerSettings(
         int throughMaxLength,
         boolean removeNarrowLoops,
         int secondaryBridgeMaxLength,
-        int minBlockWidth
+        int minBlockWidth,
+        boolean dropTinyIslands,
+        boolean trimParallelEnds
 ) {
     /** 验证维度快照。V3 上限低于下限时该街区不出支路。 */
     public StreetPlannerSettings {
@@ -70,6 +72,10 @@ public record StreetPlannerSettings(
     /** 按存档模式快照参数。V4.1 起读取建筑网格，V4.2 起另设直穿上限，零表示沿用旧规则。 */
     public static StreetPlannerSettings fromProfile(LostCityProfile profile, StreetGenerationMode mode, int areaSize) {
         boolean connected = mode.repairsInterior();
+        // 只持久化维度模式。保留旧 profile 净宽，避免旧世界新生成的地块改变布局。
+        int width = mode.limitsBlockWidth() ? profile.ADAPTIVE_MIN_BLOCK_WIDTH : 0;
+        boolean relaxed = mode == StreetGenerationMode.ADAPTIVE_GRID_V4_4_2;
+        boolean trimParallel = mode == StreetGenerationMode.ADAPTIVE_GRID_V4_4_1;
         boolean subdivide = connected || mode == StreetGenerationMode.ADAPTIVE_GRID_V4_1;
         boolean routed = subdivide || mode == StreetGenerationMode.ADAPTIVE_GRID_V4;
         boolean irregular = routed || mode == StreetGenerationMode.ADAPTIVE_GRID_V3_2;
@@ -92,6 +98,7 @@ public record StreetPlannerSettings(
                 connected ? profile.ADAPTIVE_THROUGH_MAX_LENGTH : 0,
                 mode == StreetGenerationMode.ADAPTIVE_GRID_V4_2_1 || mode.supportsSecondaryBridges(),
                 mode.supportsSecondaryBridges() ? profile.PLANNED_SECONDARY_BRIDGE_MAX_LENGTH : 0,
-                mode == StreetGenerationMode.ADAPTIVE_GRID_V4_4 ? profile.ADAPTIVE_MIN_BLOCK_WIDTH : 0);
+                relaxed ? Math.max(5, width) : width,
+                relaxed || trimParallel, trimParallel);
     }
 }

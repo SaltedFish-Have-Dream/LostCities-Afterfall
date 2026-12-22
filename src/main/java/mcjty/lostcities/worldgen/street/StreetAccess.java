@@ -152,6 +152,7 @@ public final class StreetAccess {
 
         /** 先给孤段找出口，再处理断头。回退时复用采样记录和剩余预算。 */
         private void finish(StreetPlannerSettings settings) {
+            if (settings.dropTinyIslands()) dropTinyIslands();
             for (int pass = 0; pass < 4; pass++) {
                 if (!repair()) break;
                 flood();
@@ -160,6 +161,7 @@ public final class StreetAccess {
                 if (cells[i] == SECONDARY && !linked[i]) cells[i] = EMPTY;
             }
             pruneStubs();
+            if (settings.trimParallelEnds()) trimParallelEnds();
             cleanBranches(settings.throughMaxLength());
             // V4.4 已逐段检查新增闭环，旧存档仍按原顺序裁掉单排窄环。
             if (minBlockWidth == 0 && settings.removeNarrowLoops()) removeNarrowLoops();
@@ -553,6 +555,83 @@ public final class StreetAccess {
                 }
             }
             return false;
+        }
+
+        /** 已尝试架桥仍未接入的两格孤段，不再为它额外铺设折返引道。单格孤点原本就不参与补路。 */
+        private void dropTinyIslands() {
+            for (int i = 0; i < cells.length; i++) {
+                if (cells[i] != SECONDARY || linked[i] || degree(i) != 1) continue;
+                // 只看东和南，保证每对残段只判断一次。两端均无其他次干道邻居。
+                for (int step : steps) {
+                    if (step < 0) continue;
+                    int other = i + step;
+                    if (cells[other] == SECONDARY && !linked[other] && degree(other) == 1) {
+                        cells[i] = cells[other] = EMPTY;
+                        break;
+                    }
+                }
+            }
+        }
+
+        /** 从单端次干道回溯到主路或分叉点。只处理短直尾段，保留接入支路及两岸桥头引道。 */
+        private void trimParallelEnds() {
+            for (int tip = 0; tip < cells.length; tip++) {
+                if (cells[tip] != SECONDARY || degree(tip) != 1) continue;
+                for (int step : steps) {
+                    if (cells[tip + step] != SECONDARY) continue;
+                    int at = tip;
+                    // 最多回溯两倍净宽，转角、支路入口和桥头均不得穿过。
+                    for (int length = 1; length <= 2 * minBlockWidth; length++) {
+                        if (at == near || at == far || touchesBranch(at)) break;
+                        int next = at + step;
+                        if (next == near || next == far) break;
+                        if (anchor(next) || (cells[next] == SECONDARY && degree(next) >= 3)) {
+                            if (length >= 3 && parallelArm(next, -step, length)) {
+                                for (int pos = tip; pos != next; pos += step) cells[pos] = EMPTY;
+                            }
+                            break;
+                        }
+                        if (cells[next] != SECONDARY) break;
+                        at = next;
+                    }
+                    break;
+                }
+            }
+        }
+
+        /** 支路在后续步骤整段清理，当前仍有支路接入时不提前截断。 */
+        private boolean touchesBranch(int i) {
+            for (int step : steps) if (cells[i + step] == BRANCH) return true;
+            return false;
+        }
+
+        /** 同一条横路上另有平行主次干道，净距不足且至少并行三格，才移除开口一侧。 */
+        private boolean parallelArm(int base, int along, int length) {
+            int side = Math.abs(along) == 1 ? width : 1;
+            for (int d = -side; d <= side; d += 2 * side) {
+                int other = base;
+                for (int offset = 1; offset <= minBlockWidth; offset++) {
+                    // 外圈的主路可能位于数组边界，不允许跨行或越过主路进入相邻街区。
+                    int next = other + d;
+                    if (next < 0 || next >= cells.length || (side == 1 && other / width != next / width)) break;
+                    if (!armRoad(next)) break;
+                    other = next;
+                    if (offset == 1) continue;
+                    int run = 0;
+                    for (int k = 1; k <= length; k++) {
+                        int pos = other + k * along;
+                        if (!armRoad(pos)) break;
+                        run++;
+                    }
+                    if (run >= 3 && run * 2 >= length) return true;
+                }
+            }
+            return false;
+        }
+
+        /** 仅统计连续的陆地主次路，未采样的主路共用补地预算。水面不能当作平行引道。 */
+        private boolean armRoad(int pos) {
+            return cells[pos] == SECONDARY || (cells[pos] == PRIMARY && free(pos));
         }
 
         /** 清理仅从路口或主路伸出一两格的残段，长河岸引道保留。 */

@@ -444,7 +444,8 @@ public class LostCityProfile implements ILostCityProfile {
                         StreetGenerationMode.ADAPTIVE_GRID_V3_2.name(), StreetGenerationMode.ADAPTIVE_GRID_V4.name(),
                         StreetGenerationMode.ADAPTIVE_GRID_V4_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_2.name(),
                         StreetGenerationMode.ADAPTIVE_GRID_V4_2_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_3.name(),
-                        StreetGenerationMode.ADAPTIVE_GRID_V4_4.name() });
+                        StreetGenerationMode.ADAPTIVE_GRID_V4_4.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_4_1.name(),
+                        StreetGenerationMode.ADAPTIVE_GRID_V4_4_2.name() });
         STREET_GENERATION_MODE = StreetGenerationMode.byName(streetMode);
         // V3 与 V4 共用自适应路网参数。
         ADAPTIVE_PRIMARY_SPACING = cfg.getInt("adaptivePrimarySpacing", CATEGORY_LOSTCITY, ADAPTIVE_PRIMARY_SPACING,
@@ -459,7 +460,7 @@ public class LostCityProfile implements ILostCityProfile {
                 1, 32, "V4.2 maximum straight through branch length in chunks");
         // 两条边都按去掉道路后的净尺寸计量，旧存档由维度模式隔离。
         ADAPTIVE_MIN_BLOCK_WIDTH = cfg.getInt("adaptiveMinBlockWidth", CATEGORY_LOSTCITY, ADAPTIVE_MIN_BLOCK_WIDTH,
-                3, 6, "V4.4 minimum enclosed block width and depth in chunks, excluding roads");
+                3, 6, "Minimum enclosed block width and depth in chunks, excluding roads. V4.4.2 enforces at least 5");
         PRIMARY_ROAD_SPACING_X = cfg.getInt("primaryRoadSpacingX", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_X,
                 8, 128, "Horizontal chunk spacing of candidate north/south primary-road corridors");
         PRIMARY_ROAD_SPACING_Z = cfg.getInt("primaryRoadSpacingZ", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_Z,

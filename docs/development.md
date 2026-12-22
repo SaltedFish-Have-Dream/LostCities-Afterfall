@@ -54,6 +54,19 @@ starting edge indicates an open link. The bridge acts as a single edge between
 banks. This check makes no terrain calls and must not overwrite the queue
 used by branch cleanup. Retain the single-row trimming pass for older modes.
 
+V4.4.1 processes open ends separately from closed faces. After the bridge
+flood, `dropTinyIslands` clears two-cell components without a primary or
+secondary exit before repairs. After stub pruning, `trimParallelEnds` follows
+only unbranched, straight secondary tails. Preserve junctions, branch entrances,
+bridges and approaches. Check nearby land roads using the existing sample
+budget. Keep highway planning independent of this pass.
+
+V4.4.2 keeps `dropTinyIslands` and skips `trimParallelEnds`. Only V4.4.1
+uses the parallel tail scan. Apply the five-chunk floor when building the
+settings for the saved dimension mode. Keep the shared profile default at
+four so older dimensions retain their layout. Bridge checks, connectivity
+repairs, sampling budgets and cache keys are unchanged.
+
 `GlobalTodo` keeps a separate queue for each chunk, scoped to the level
 instance. With `forceSaplingGrowth` enabled, the server checks the sapling's
 chunk and its eight neighbors with `getChunkNow` before polling the queue.
