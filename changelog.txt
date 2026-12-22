@@ -1,3 +1,12 @@
+1.20-7.5.13-afterfall.10:
+- Added ADAPTIVE_GRID_V4_3 for short secondary road bridges. Each primary block can gain one crossing, with checks for nearby primary roads, short loops and blocked approaches.
+
+1.20-7.5.13-afterfall.9:
+- Added ADAPTIVE_GRID_V4_2_1 to remove redundant secondary road loops around a single row of lots while keeping road connections.
+
+1.20-7.5.13-afterfall.8:
+- Added ADAPTIVE_GRID_V4_2 to reconnect secondary roads after city clipping, remove isolated fragments and avoid tiny loops and redundant dead ends. Straight through branches can span up to 10 chunks by default.
+
 1.20-7.5.13-afterfall.7:
 - Added ADAPTIVE_GRID_V4_1 for staggered side streets and larger continuous building lots. Existing worlds keep their street layout mode.
 

@@ -3,7 +3,7 @@ package mcjty.lostcities.worldgen.street;
 import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.worldgen.lost.Orientation;
 
-/** A deterministic primary-road bridge span between two effective city roads. */
+/** 主路和次干道共用的直桥，长度只包含两岸之间的水面区块。 */
 public record PlannedBridgeInfo(
         long id,
         Orientation orientation,

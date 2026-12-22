@@ -27,6 +27,7 @@ import mcjty.lostcities.worldgen.street.RoadDirection;
 import mcjty.lostcities.worldgen.street.EffectiveStreetResolver;
 import mcjty.lostcities.worldgen.street.HierarchicalBridgePlanner;
 import mcjty.lostcities.worldgen.street.PlannedBridgeInfo;
+import mcjty.lostcities.worldgen.street.StreetAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -596,15 +597,65 @@ public class BuildingInfo implements ILostChunkInfo {
     /** 正式生成时先保留结构避让和多区块建筑的最终决定权。 */
     private static PlannedRoadType getEffectivePlannedRoadType(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile,
                                                                 LostChunkCharacteristics characteristics, PlannedStreetInfo rawStreet) {
-        if (!characteristics.isCity || !rawStreet.isRoad()) {
+        if (!characteristics.isCity) {
             return EffectiveStreetResolver.resolve(rawStreet.roadType(), characteristics.isCity, false, false);
         }
         return resolveRoad(coord, provider, profile, rawStreet, characteristics.multiPos.isMulti());
     }
 
+    /** 普通城区的 V4.2 内街裁剪，复用低层建城判定。园区与混合 profile 的球形世界保留原规则。 */
+    static PlannedRoadType connectedInterior(ChunkCoord coord, IDimensionInfo provider) {
+        LostCityProfile profile = provider.getProfile();
+        if (profile.isSpace() || profile.isSpheres()) return null;
+        return provider.getStreetPlanner().connectedInterior(coord.chunkX(), coord.chunkZ(), new RoadLand(provider));
+    }
+
+    /** 桥梁生成和多区块建筑选址共用内街快照。球形世界与陆地修整保持相同的排除条件。 */
+    public static StreetAccess.Span secondarySpan(ChunkCoord coord, IDimensionInfo provider) {
+        LostCityProfile profile = provider.getProfile();
+        if (profile.isSpace() || profile.isSpheres()) return null;
+        return provider.getStreetPlanner().secondarySpan(coord.chunkX(), coord.chunkZ(), new RoadLand(provider));
+    }
+
+    /** 仅在缓存未命中时采样，不回查最终建筑、结构或修整后的内街。 */
+    private record RoadLand(IDimensionInfo provider) implements StreetAccess.Land {
+        /** 保留 V4.2 普通城区筛选。 */
+        @Override
+        public boolean available(int x, int z) {
+            ChunkCoord pos = new ChunkCoord(provider.dimension(), x, z);
+            return isCityRaw(pos, provider, provider.getProfile()) && DistrictPlanner.areaAt(provider, pos) == null
+                    && !City.isChunkOccupied(provider, pos);
+        }
+
+        /** 整跨排除地面高速，避免 LC 按单区块跳过桥梁后留下缺口。 */
+        @Override
+        public boolean bridgeSite(int x, int z, boolean water) {
+            ChunkCoord pos = new ChunkCoord(provider.dimension(), x, z);
+            LostCityProfile profile = provider.getProfile();
+            if (water) {
+                if (isCityRaw(pos, provider, profile) || City.isChunkOccupied(provider, pos)
+                        || DistrictPlanner.areaAt(provider, pos) != null) return false;
+                int sea = profile.SEALEVEL == -1 ? Tools.getSeaLevel(provider.getWorld()) : profile.SEALEVEL;
+                // LC 的水域标签也包含干燥沙滩，次干道只跨水底采样低于水位的连续缺口。
+                if (provider.getHeightmap(pos).getHeight() >= sea) return false;
+            } else if (getCityLevel(pos, provider) != 0) {
+                return false;
+            }
+            HighwayInfo highway = Highway.getHighwayInfo(pos, provider, profile);
+            return highway.xLevel() != 0 && highway.zLevel() != 0;
+        }
+    }
+
     /** 街道预览和实际生成共享预设地块与邻接检查，避免对周围建筑递归求值。 */
     private static PlannedRoadType resolveRoad(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile,
                                                PlannedStreetInfo rawStreet, boolean multi) {
+        // 短接可经过原本空白的地块，必须先查修整结果再排除空地。多区块建筑仍有最终决定权。
+        if (provider.getStreetGenerationMode().repairsInterior()
+                && rawStreet.roadType() != PlannedRoadType.PRIMARY) {
+            if (multi) return PlannedRoadType.NONE;
+            PlannedRoadType connected = connectedInterior(coord, provider);
+            if (connected != null) return connected;
+        }
         if (!rawStreet.isRoad()) return PlannedRoadType.NONE;
         boolean overridden = City.getPredefinedBuilding(provider, coord) != null || City.getPredefinedStreet(provider, coord) != null
                 || multi;
@@ -1569,6 +1620,15 @@ public class BuildingInfo implements ILostChunkInfo {
         }
     }
 
+    /** 两轴共用同一选件规则。普通桥使用负方向桥头的城市风格，整跨保持一致。 */
+    private BuildingPart plannedBridgePart(IDimensionInfo provider, Orientation orientation) {
+        PlannedBridgeInfo planned = HierarchicalBridgePlanner.getBridgeInfo(this, orientation);
+        if (planned == null) return null;
+        BuildingInfo endpoint = getBuildingInfo(planned.minimumEndpoint(), provider);
+        return endpoint.isPrimaryRoad() && endpoint.largeBridgeType != null ? endpoint.largeBridgeType : endpoint.bridgeType;
+    }
+
+    /** 东西向规划桥先取整跨结果，旧模式继续逐格判断。 */
     private BuildingPart calculateXBridge(IDimensionInfo provider) {
         if (xBridgeTypeCalculated) {
             return xBridgeType;
@@ -1577,11 +1637,7 @@ public class BuildingInfo implements ILostChunkInfo {
         xBridgeType = null;
 
         if (provider.getStreetGenerationMode().isPlanned()) {
-            PlannedBridgeInfo planned = HierarchicalBridgePlanner.getBridgeInfo(this, Orientation.X);
-            if (planned != null) {
-                BuildingInfo endpoint = getBuildingInfo(planned.minimumEndpoint(), provider);
-                xBridgeType = endpoint.largeBridgeType != null ? endpoint.largeBridgeType : endpoint.bridgeType;
-            }
+            xBridgeType = plannedBridgePart(provider, Orientation.X);
             return xBridgeType;
         }
 
@@ -1641,6 +1697,7 @@ public class BuildingInfo implements ILostChunkInfo {
         }
     }
 
+    /** 南北向规划桥沿用相同选件逻辑。 */
     private BuildingPart calculateZBridge(IDimensionInfo provider) {
         if (zBridgeTypeCalculated) {
             return zBridgeType;
@@ -1649,11 +1706,7 @@ public class BuildingInfo implements ILostChunkInfo {
         zBridgeType = null;
 
         if (provider.getStreetGenerationMode().isPlanned()) {
-            PlannedBridgeInfo planned = HierarchicalBridgePlanner.getBridgeInfo(this, Orientation.Z);
-            if (planned != null) {
-                BuildingInfo endpoint = getBuildingInfo(planned.minimumEndpoint(), provider);
-                zBridgeType = endpoint.largeBridgeType != null ? endpoint.largeBridgeType : endpoint.bridgeType;
-            }
+            zBridgeType = plannedBridgePart(provider, Orientation.Z);
             return zBridgeType;
         }
 

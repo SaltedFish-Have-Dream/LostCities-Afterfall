@@ -21,10 +21,16 @@ public record StreetPlannerSettings(
         boolean adaptive,
         boolean irregularSecondary,
         boolean routedPrimary,
-        int lotGridSize
+        int lotGridSize,
+        int throughMaxLength,
+        boolean removeNarrowLoops,
+        int secondaryBridgeMaxLength
 ) {
     /** 验证维度快照。V3 上限低于下限时该街区不出支路。 */
     public StreetPlannerSettings {
+        if (secondaryBridgeMaxLength < 0 || secondaryBridgeMaxLength > 6) {
+            throw new IllegalArgumentException("Secondary bridge length must be between 0 and 6 chunks");
+        }
         if (primarySpacingX < 8 || primarySpacingZ < 8) {
             throw new IllegalArgumentException("Primary road candidate spacing must be at least 8 chunks");
         }
@@ -54,9 +60,10 @@ public record StreetPlannerSettings(
         return fromProfile(profile, mode, MultiSettings.DEFAULT.areasize());
     }
 
-    /** 按存档模式快照参数。仅 V4.1 使用建筑网格边长（区块），零表示沿用旧内街。 */
+    /** 按存档模式快照参数。V4.1 起读取建筑网格，V4.2 起另设直穿上限，零表示沿用旧规则。 */
     public static StreetPlannerSettings fromProfile(LostCityProfile profile, StreetGenerationMode mode, int areaSize) {
-        boolean subdivide = mode == StreetGenerationMode.ADAPTIVE_GRID_V4_1;
+        boolean connected = mode.repairsInterior();
+        boolean subdivide = connected || mode == StreetGenerationMode.ADAPTIVE_GRID_V4_1;
         boolean routed = subdivide || mode == StreetGenerationMode.ADAPTIVE_GRID_V4;
         boolean irregular = routed || mode == StreetGenerationMode.ADAPTIVE_GRID_V3_2;
         boolean adaptive = irregular || mode == StreetGenerationMode.ADAPTIVE_GRID_V3;
@@ -74,6 +81,9 @@ public record StreetPlannerSettings(
                 adaptive ? profile.ADAPTIVE_BRANCH_CHANCE : profile.TERTIARY_ROAD_CHANCE,
                 profile.TERTIARY_ROAD_MIN_LENGTH,
                 adaptive ? profile.ADAPTIVE_BRANCH_MAX_LENGTH : profile.TERTIARY_ROAD_MAX_LENGTH,
-                adaptive, irregular, routed, subdivide ? Math.max(1, areaSize) : 0);
+                adaptive, irregular, routed, subdivide ? Math.max(1, areaSize) : 0,
+                connected ? profile.ADAPTIVE_THROUGH_MAX_LENGTH : 0,
+                mode == StreetGenerationMode.ADAPTIVE_GRID_V4_2_1 || mode == StreetGenerationMode.ADAPTIVE_GRID_V4_3,
+                mode == StreetGenerationMode.ADAPTIVE_GRID_V4_3 ? profile.PLANNED_SECONDARY_BRIDGE_MAX_LENGTH : 0);
     }
 }

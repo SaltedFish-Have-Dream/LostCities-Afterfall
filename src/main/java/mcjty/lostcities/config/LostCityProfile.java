@@ -197,6 +197,7 @@ public class LostCityProfile implements ILostCityProfile {
     public float BRIDGE_CHANCE = .7f;
     public float PLANNED_PRIMARY_BRIDGE_CHANCE = 1.0f;
     public int PLANNED_PRIMARY_BRIDGE_MAX_LENGTH = 12;
+    public int PLANNED_SECONDARY_BRIDGE_MAX_LENGTH = 5;
     public float FOUNTAIN_CHANCE = .05f;
 
     public boolean BRIDGE_SUPPORTS = true;
@@ -212,6 +213,7 @@ public class LostCityProfile implements ILostCityProfile {
     public float ADAPTIVE_PRIMARY_CHANCE = .25f;
     public float ADAPTIVE_BRANCH_CHANCE = .55f;
     public int ADAPTIVE_BRANCH_MAX_LENGTH = 6;
+    public int ADAPTIVE_THROUGH_MAX_LENGTH = 10;
     public int PRIMARY_ROAD_SPACING_X = 8;
     public int PRIMARY_ROAD_SPACING_Z = 8;
     public float PRIMARY_ROAD_OPTIONAL_CHANCE = .45f;
@@ -423,6 +425,9 @@ public class LostCityProfile implements ILostCityProfile {
                 0.0f, 1.0f, "Chance for an entire eligible hierarchical primary-road water crossing to become a bridge");
         PLANNED_PRIMARY_BRIDGE_MAX_LENGTH = cfg.getInt("plannedPrimaryBridgeMaxLength", LostCityProfile.CATEGORY_LOSTCITY, PLANNED_PRIMARY_BRIDGE_MAX_LENGTH,
                 1, 64, "Maximum water-gap length in chunks for a hierarchical primary-road bridge");
+        // V4.3 次干道按整跨选址，允许单独禁用，不影响主路或原版桥梁。
+        PLANNED_SECONDARY_BRIDGE_MAX_LENGTH = cfg.getInt("plannedSecondaryBridgeMaxLength", CATEGORY_LOSTCITY,
+                PLANNED_SECONDARY_BRIDGE_MAX_LENGTH, 0, 6, "Maximum water gap in chunks for a V4.3 secondary bridge (0 disables it)");
         BRIDGE_SUPPORTS = cfg.getBoolean("bridgeSupports", LostCityProfile.CATEGORY_LOSTCITY, BRIDGE_SUPPORTS,
                 "If true bridges get supports when needed. You can disable this if you have bridges that span void chunks");
         PARK_ELEVATION = cfg.getBoolean("parkElevation", LostCityProfile.CATEGORY_LOSTCITY, PARK_ELEVATION,
@@ -436,7 +441,8 @@ public class LostCityProfile implements ILostCityProfile {
                 "Street layout requested when a new world is initialized. Existing worlds keep their persisted mode.",
                 new String[] { StreetGenerationMode.LEGACY.name(), StreetGenerationMode.HIERARCHICAL_GRID_V1.name(), StreetGenerationMode.ADAPTIVE_GRID_V3.name(),
                         StreetGenerationMode.ADAPTIVE_GRID_V3_2.name(), StreetGenerationMode.ADAPTIVE_GRID_V4.name(),
-                        StreetGenerationMode.ADAPTIVE_GRID_V4_1.name() });
+                        StreetGenerationMode.ADAPTIVE_GRID_V4_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_2.name(),
+                        StreetGenerationMode.ADAPTIVE_GRID_V4_2_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_3.name() });
         STREET_GENERATION_MODE = StreetGenerationMode.byName(streetMode);
         // V3 与 V4 共用自适应路网参数。
         ADAPTIVE_PRIMARY_SPACING = cfg.getInt("adaptivePrimarySpacing", CATEGORY_LOSTCITY, ADAPTIVE_PRIMARY_SPACING,
@@ -446,7 +452,9 @@ public class LostCityProfile implements ILostCityProfile {
         ADAPTIVE_BRANCH_CHANCE = cfg.getFloat("adaptiveBranchChance", CATEGORY_LOSTCITY, ADAPTIVE_BRANCH_CHANCE,
                 0, 1, "V3 chance for one local road in an eligible cell");
         ADAPTIVE_BRANCH_MAX_LENGTH = cfg.getInt("adaptiveBranchMaxLength", CATEGORY_LOSTCITY, ADAPTIVE_BRANCH_MAX_LENGTH,
-                1, 32, "V3 maximum total length of a local road in chunks");
+                1, 32, "Maximum local road length in chunks (V4.2 uses a separate limit for straight through roads)");
+        ADAPTIVE_THROUGH_MAX_LENGTH = cfg.getInt("adaptiveThroughMaxLength", CATEGORY_LOSTCITY, ADAPTIVE_THROUGH_MAX_LENGTH,
+                1, 32, "V4.2 maximum straight through branch length in chunks");
         PRIMARY_ROAD_SPACING_X = cfg.getInt("primaryRoadSpacingX", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_X,
                 8, 128, "Horizontal chunk spacing of candidate north/south primary-road corridors");
         PRIMARY_ROAD_SPACING_Z = cfg.getInt("primaryRoadSpacingZ", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_Z,

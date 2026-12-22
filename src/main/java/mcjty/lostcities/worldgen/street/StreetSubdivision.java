@@ -174,14 +174,24 @@ final class StreetSubdivision {
         if (unitDouble(mix64(seed ^ 0x4252414e4348L)) >= settings.tertiaryChance()) return null;
         Branch best = null;
         int lowest = Integer.MAX_VALUE;
+        boolean connected = settings.throughMaxLength() > 0;
         for (int i = 0; i < 3; i++) {
-            Branch path = planner.localBranch(mix64(seed + i), x0, x1, z0, z1);
+            // 旧版完整保留候选序列，V4.2 才按支路用途筛选。
+            long id = mix64(seed + i);
+            Branch path = connected ? planner.localBranch(id, x0, x1, z0, z1, settings.throughMaxLength())
+                    : planner.localBranch(id, x0, x1, z0, z1);
             if (path == null) continue;
+            if (connected && !planner.useful(path, x0, x1, z0, z1)) continue;
             // 两段分别按横切的建筑空间计价，保留一定随机性，避免所有支路都趋向同一形状。
             int cost = branchCost(path.first(), x0, z0, x1, z1);
             // 以两段的平均值衡量转弯路，防止相同总长的弯路因计价两次几乎全部落选。
             if (path.exit() != null) cost = (cost + branchCost(path.exit(), x0, z0, x1, z1)) / 2;
             cost += Math.floorMod(mix64(~path.first().id()), 12);
+            // 在用地损失相近时优先直穿，其次转弯，最后才保留有纵深的尽头路。
+            if (connected) {
+                int span = path.first().direction().stepX() == 0 ? z1 - z0 : x1 - x0;
+                cost += path.exit() != null ? 5 : path.first().length() == span - 1 ? 0 : 20;
+            }
             if (cost < lowest) {
                 lowest = cost;
                 best = path;

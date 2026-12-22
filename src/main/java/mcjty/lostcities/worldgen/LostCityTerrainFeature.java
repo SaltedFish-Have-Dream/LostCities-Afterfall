@@ -693,7 +693,10 @@ public class LostCityTerrainFeature {
                     }
                 }
             }
-            if (heightmapH != Short.MIN_VALUE) {
+            // V4.3 的桥和两岸会在不同区块、不同线程重查同一份高度图。岸坡仍照常施工，
+            // 但不能把整平后的高度回写到规划缓存，否则先生成河床会改变整跨的水域判定。
+            if (heightmapH != Short.MIN_VALUE && (!provider.getStreetGenerationMode().isPlanned()
+                    || provider.getStreetPlanner().settings().secondaryBridgeMaxLength() == 0)) {
                 heightmap.setHeight(heightmapH);
             }
         }

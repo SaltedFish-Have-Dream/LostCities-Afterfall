@@ -12,7 +12,15 @@ public enum StreetGenerationMode {
     ADAPTIVE_GRID_V3,
     ADAPTIVE_GRID_V3_2,
     ADAPTIVE_GRID_V4,
-    ADAPTIVE_GRID_V4_1;
+    ADAPTIVE_GRID_V4_1,
+    ADAPTIVE_GRID_V4_2,
+    ADAPTIVE_GRID_V4_2_1,
+    ADAPTIVE_GRID_V4_3;
+
+    /** V4.2 起普通城区对内街进行裁剪后的连通性修整。 */
+    public boolean repairsInterior() {
+        return this == ADAPTIVE_GRID_V4_2 || this == ADAPTIVE_GRID_V4_2_1 || this == ADAPTIVE_GRID_V4_3;
+    }
 
     /** 各版分级路网共用道路铺设、桥梁和建筑避让。 */
     public boolean isPlanned() {

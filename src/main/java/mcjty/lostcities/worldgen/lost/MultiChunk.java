@@ -2,6 +2,7 @@ package mcjty.lostcities.worldgen.lost;
 
 import mcjty.lostcities.api.RailChunkType;
 import mcjty.lostcities.config.LostCityProfile;
+import mcjty.lostcities.config.MultiBuildingStreetConflict;
 import mcjty.lostcities.setup.Config;
 import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.varia.Counter;
@@ -184,6 +185,7 @@ public class MultiChunk {
         }
     }
 
+    /** 检查整栋多区块建筑的占地、交通避让及区域边界。 */
     private boolean canPlaceBuilding(ChunkCoord topleft, IDimensionInfo provider, LostCityProfile profile, CityStyle buildingCityStyle, MultiBuilding building,
                                      int cityLevel, int maxCellars, int x, int z) {
         int partlevel = provider.getWorldStyle().getWorldSettings().railPartHeight6();
@@ -208,6 +210,20 @@ public class MultiChunk {
                             && DistrictPlanner.throughRoad(provider, coord)) return false;
                 } else if (provider.getStreetGenerationMode().isPlanned()) {
                     PlannedRoadType roadType = provider.getStreetPlanner().getRoadType(coord.chunkX(), coord.chunkZ());
+                    // 默认允许覆盖次干道，但已选中的短桥需要保留两岸的桥头。
+                    if (roadType == PlannedRoadType.SECONDARY && provider.getStreetPlanner().settings().secondaryBridgeMaxLength() > 0
+                            && profile.MULTI_BUILDING_STREET_CONFLICT == MultiBuildingStreetConflict.OVERRIDE_MINOR) {
+                        var span = BuildingInfo.secondarySpan(coord, provider);
+                        if (span != null && span.protects(coord.chunkX(), coord.chunkZ())) return false;
+                    }
+                    // 禁止覆盖所有道路时，还需提前查询陆地补线。
+                    if (provider.getStreetGenerationMode().repairsInterior()
+                            && profile.MULTI_BUILDING_STREET_CONFLICT == MultiBuildingStreetConflict.BLOCK_ALL
+                            && roadType != PlannedRoadType.PRIMARY) {
+                        if (!BuildingInfo.isCityRaw(coord, provider, profile)) return false;
+                        PlannedRoadType connected = BuildingInfo.connectedInterior(coord, provider);
+                        if (connected != null) roadType = connected;
+                    }
                     if (profile.MULTI_BUILDING_STREET_CONFLICT.roadBlocks(roadType)) {
                         return false;
                     }

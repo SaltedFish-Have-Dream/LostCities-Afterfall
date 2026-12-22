@@ -16,6 +16,34 @@ are projections of partial segments. Query `getRoadType` for actual membership.
 Keep the planner independent of `MultiChunk` and `BuildingInfo`, which already
 call it during site selection. See [V4.1 planning notes](afterfall_roads_v4.md).
 
+V4.2 keeps the raw field for bridges, special areas and debug output.
+`StreetAccess` resolves the clipped interior separately using the owning primary
+block, including its displaced edges. Its 1,024 slots belong to the dimension's
+planner. A complete snapshot is published atomically and may be recomputed on
+collision. Use the same stable city predicate throughout that planner's life.
+The callback may query raw city membership, special areas and predefined
+occupancy only. Never cache a transient structure verdict or call final building
+selection from it. Map export and generation go through `BuildingInfo.resolveRoad`.
+`BLOCK_ALL` also consults repaired roads before accepting a multi-building.
+
+V4.2.1 runs the narrow-loop pass after branch cleanup and before publishing the
+snapshot. The pass reuses the traversal queue for the perimeter. It only cuts a
+secondary arc between distinct protected vertices when the remainder connects
+all exits. Keep it inside the mode gate to preserve V4.2 world generation.
+
+V4.3 uses the same snapshot for the optional secondary span and its roads.
+Only the shortlisted crossings use `RoadLand.bridgeSite` to check raw city
+membership, occupied sites, terrain, city levels and highway levels. The two
+banks share a virtual edge before land repairs. Water chunks stay outside
+the land graph. A bounded search checks the bypass before and after repairs,
+including tertiary streets and the primary frame. A failed final check reruns
+land repair once with the remaining sample budget. When enabled, terrain
+correction still shapes the shore but leaves the cached original height intact
+for all later queries, including nearby terrain consumers. Check both banks
+again in `HierarchicalBridgePlanner` only after the snapshot is published.
+The normal LC bridge part, orientation and supports are reused. Inspect the
+span with `/lostcities debug` on a water chunk in the new dimension.
+
 `GlobalTodo` keeps a separate queue for each chunk, scoped to the level
 instance. With `forceSaplingGrowth` enabled, the server checks the sapling's
 chunk and its eight neighbors with `getChunkNow` before polling the queue.

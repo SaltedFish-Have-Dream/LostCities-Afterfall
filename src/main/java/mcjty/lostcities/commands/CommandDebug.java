@@ -21,6 +21,7 @@ import mcjty.lostcities.worldgen.lost.Railway;
 import mcjty.lostcities.worldgen.lost.Orientation;
 import mcjty.lostcities.worldgen.street.HierarchicalBridgePlanner;
 import mcjty.lostcities.worldgen.street.PlannedBridgeInfo;
+import mcjty.lostcities.worldgen.street.PlannedRoadType;
 import mcjty.lostcities.worldgen.street.PlannedStreetInfo;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -79,9 +80,14 @@ public class CommandDebug implements Command<CommandSourceStack> {
                     && info.multiBuildingPos.isMulti()));
             PlannedBridgeInfo plannedBridgeX = HierarchicalBridgePlanner.getBridgeInfo(info, Orientation.X);
             PlannedBridgeInfo plannedBridgeZ = HierarchicalBridgePlanner.getBridgeInfo(info, Orientation.Z);
-            System.out.println("plannedPrimaryBridgeX = " + plannedBridgeX);
-            System.out.println("plannedPrimaryBridgeZ = " + plannedBridgeZ);
-            String finalContent = !info.isCity ? "NORMAL_TERRAIN"
+            // 区分两种桥，保留主路原有日志字段。
+            String bridge = info.rawPlannedRoadType == PlannedRoadType.SECONDARY
+                    && dimInfo.getStreetPlanner().settings().secondaryBridgeMaxLength() > 0
+                    ? "plannedSecondaryBridge" : "plannedPrimaryBridge";
+            System.out.println(bridge + "X = " + plannedBridgeX);
+            System.out.println(bridge + "Z = " + plannedBridgeZ);
+            String finalContent = plannedBridgeX != null || plannedBridgeZ != null ? "PLANNED_BRIDGE"
+                    : !info.isCity ? "NORMAL_TERRAIN"
                     : info.hasBuilding ? (info.multiBuildingPos.isMulti() ? "MULTI_BUILDING" : "BUILDING")
                     : info.isPlannedRoad() ? "PLANNED_ROAD"
                     : info.isPredefinedStreet() ? "PREDEFINED_STREET"

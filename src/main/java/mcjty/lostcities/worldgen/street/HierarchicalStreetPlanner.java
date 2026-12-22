@@ -44,13 +44,16 @@ public final class HierarchicalStreetPlanner {
     private final long seed;
     private final long dimensionSalt;
     private final StreetPlannerSettings settings;
+    private final StreetAccess access;
     private final int primaryOffsetX;
     private final int primaryOffsetZ;
 
+    /** 规划缓存随维度实例销毁，旧版不分配裁剪后的路网缓存。 */
     public HierarchicalStreetPlanner(long seed, String dimensionId, StreetPlannerSettings settings) {
         this.seed = seed;
         this.dimensionSalt = stableStringHash(dimensionId);
         this.settings = settings;
+        this.access = settings.throughMaxLength() > 0 ? new StreetAccess(this) : null;
         this.primaryOffsetX = floorModHash(hash(PRIMARY_X_SALT, 0, 0, 0), settings.primarySpacingX());
         this.primaryOffsetZ = floorModHash(hash(PRIMARY_Z_SALT, 0, 0, 0), settings.primarySpacingZ());
     }
@@ -69,6 +72,30 @@ public final class HierarchicalStreetPlanner {
 
     public PlannedRoadType getRoadType(int chunkX, int chunkZ) {
         return rawAt(chunkX, chunkZ).roadType;
+    }
+
+    /** 仅普通城区使用。返回 null 时继续执行原来的相邻裁剪，始终保留主路的桥梁和园区判定。 */
+    public PlannedRoadType connectedInterior(int x, int z, StreetAccess.Land land) {
+        if (access == null) return null;
+        RawRoad raw = rawAt(x, z);
+        if (raw.roadType == PlannedRoadType.PRIMARY) return null;
+        StreetAccess.Plan plan = access.plan(raw.block, land);
+        return plan == null ? null : plan.at(x, z);
+    }
+
+    /** 桥头保护和水面生成只查所属街区的同一份快照，不跨主路寻找对岸。 */
+    public StreetAccess.Span secondarySpan(int x, int z, StreetAccess.Land land) {
+        if (access == null || settings.secondaryBridgeMaxLength() == 0) return null;
+        RawRoad raw = rawAt(x, z);
+        if (raw.roadType != PlannedRoadType.SECONDARY) return null;
+        StreetAccess.Plan plan = access.plan(raw.block, land);
+        return plan == null ? null : plan.span();
+    }
+
+    /** 复用内街及错位接长的查询规则，调用者已排除主路及相邻街区。 */
+    PlannedRoadType inside(BlockLayout block, int x, int z) {
+        return interior(block, Math.max(block.westX + 1, Math.min(x, block.eastX - 1)),
+                Math.max(block.northZ + 1, Math.min(z, block.southZ - 1))).roadType;
     }
 
     public PlannedStreetInfo getStreetInfo(int chunkX, int chunkZ) {
@@ -542,7 +569,8 @@ public final class HierarchicalStreetPlanner {
 
         if (settings.adaptive()) {
             Branch path = localBranch(identity, x0, x1, z0, z1);
-            if (path == null) return null;
+            // V4.1 直角候选沿用既有接点锁定，只允许淘汰低价值支路，避免新支路接到已删除的路段。
+            if (path == null || (access != null && !useful(path, x0, x1, z0, z1))) return null;
             // 保留原有按当前区块选择转弯段的语义。
             return path.exit != null && path.exit.contains(chunkX, chunkZ) ? path.exit : path.first;
         }
@@ -586,6 +614,26 @@ public final class HierarchicalStreetPlanner {
 
     /** V3 每个子街区至多一条支路。以入口为局部原点，长轴朝内，横轴沿路边。 */
     Branch localBranch(long id, int x0, int x1, int z0, int z1) {
+        return localBranch(id, x0, x1, z0, z1, settings.tertiaryMaxLength());
+    }
+
+    /** 判断转弯围地和尽头路的服务范围。贯通路要在两侧各留至少两排建筑。 */
+    boolean useful(Branch path, int x0, int x1, int z0, int z1) {
+        TertiaryRoadSegment first = path.first;
+        // 转角占一格，扣除后两边至少各两格，排除 1×1 和狭长小环。
+        if (path.exit != null) return first.length() >= 3 && path.exit.length() >= 2;
+        boolean vertical = first.direction().stepX() == 0;
+        int span = vertical ? z1 - z0 : x1 - x0;
+        int margin = vertical ? Math.min(first.originX() - x0, x1 - first.originX())
+                : Math.min(first.originZ() - z0, z1 - first.originZ());
+        if (margin < 3) return false;
+        // 直穿优先。尽头只服务较深地块，末端不紧贴对街。
+        if (first.length() == span - 1) return first.length() <= settings.throughMaxLength();
+        return span >= 8 && first.length() >= 3 && first.length() <= 4;
+    }
+
+    /** V4.2 只放宽直穿长度。转弯与尽头仍使用既有支路上限。 */
+    Branch localBranch(long id, int x0, int x1, int z0, int z1, int throughMax) {
         TertiaryRoadSegment exit = null;
         int min = settings.tertiaryMinLength();
         int max = settings.tertiaryMaxLength();
@@ -598,8 +646,8 @@ public final class HierarchicalStreetPlanner {
         int width = x1 - x0, depth = z1 - z0;
         // 贯通时只计两条已有道路之间的区块。先尝试随机方向，再尝试另一轴。
         if (shape == 0) {
-            boolean acrossX = width - 1 >= min && width - 1 <= max;
-            boolean acrossZ = depth - 1 >= min && depth - 1 <= max;
+            boolean acrossX = width - 1 >= min && width - 1 <= throughMax;
+            boolean acrossZ = depth - 1 >= min && depth - 1 <= throughMax;
             if (acrossX || acrossZ) {
                 vertical = acrossZ && (!acrossX || vertical);
             } else {

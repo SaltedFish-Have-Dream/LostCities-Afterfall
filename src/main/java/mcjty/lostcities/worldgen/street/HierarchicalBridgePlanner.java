@@ -8,7 +8,7 @@ import mcjty.lostcities.worldgen.lost.BuildingInfo;
 import mcjty.lostcities.worldgen.lost.Orientation;
 
 /**
- * Deterministically resolves short water gaps along the raw primary-road field.
+ * Resolves raw primary crossings and the optional clipped secondary span.
  * This is deliberately separate from {@link HierarchicalStreetPlanner}: the raw
  * mathematical street field remains independent of city and terrain queries.
  */
@@ -20,9 +20,14 @@ public final class HierarchicalBridgePlanner {
     private HierarchicalBridgePlanner() {
     }
 
+    /** 主路使用原直桥判定，V4.3 的次干道仅接受所属街区已选出的桥。 */
     public static PlannedBridgeInfo getBridgeInfo(BuildingInfo source, Orientation orientation) {
-        if (!source.provider.getStreetGenerationMode().isPlanned()
-                || source.isCity || !isPrimaryForOrientation(source.provider, source.coord, orientation)) {
+        if (!source.provider.getStreetGenerationMode().isPlanned() || source.isCity) return null;
+        if (source.rawPlannedRoadType == PlannedRoadType.SECONDARY
+                && source.provider.getStreetPlanner().settings().secondaryBridgeMaxLength() > 0) {
+            return secondary(source, orientation);
+        }
+        if (!isPrimaryForOrientation(source.provider, source.coord, orientation)) {
             return null;
         }
         LostCityProfile profile = source.profile;
@@ -61,6 +66,29 @@ public final class HierarchicalBridgePlanner {
         return new PlannedBridgeInfo(id, orientation, minimumEndpoint, maximumEndpoint, gapLength);
     }
 
+    /** 发布快照后再核实两岸，避免预设、结构避让或多区块建筑造成悬空桥头。 */
+    private static PlannedBridgeInfo secondary(BuildingInfo source, Orientation orientation) {
+        IDimensionInfo provider = source.provider;
+        ChunkCoord pos = source.coord;
+        if (provider.getHeightmap(pos).getHeight() >= source.waterLevel) return null;
+        StreetAccess.Span span = BuildingInfo.secondarySpan(pos, provider);
+        if (span == null || !span.crosses(pos.chunkX(), pos.chunkZ(), orientation == Orientation.X)) return null;
+        ChunkCoord start = new ChunkCoord(pos.dimension(), span.x0(), span.z0());
+        ChunkCoord end = new ChunkCoord(pos.dimension(), span.x1(), span.z1());
+        if (!connectedBank(provider, start, start.lower(orientation))
+                || !connectedBank(provider, end, end.higher(orientation))) return null;
+        long id = spanHash(provider, orientation, start, end, BRIDGE_SPAN_SALT);
+        return new PlannedBridgeInfo(id, orientation, start, end, end.getCoord(orientation) - start.getCoord(orientation) - 1);
+    }
+
+    /** 两端应连接同高的主次干道，引道被建筑截断时整座取消。 */
+    private static boolean connectedBank(IDimensionInfo provider, ChunkCoord bank, ChunkCoord approach) {
+        BuildingInfo endpoint = BuildingInfo.getBuildingInfo(bank, provider);
+        if (endpoint.plannedRoadType != PlannedRoadType.SECONDARY || endpoint.cityLevel != 0) return false;
+        BuildingInfo road = BuildingInfo.getBuildingInfo(approach, provider);
+        return road.cityLevel == 0 && (road.isPrimaryRoad() || road.plannedRoadType == PlannedRoadType.SECONDARY);
+    }
+
     private static ChunkCoord findEndpoint(BuildingInfo source, ChunkCoord start, Orientation orientation,
                                            boolean positive, int maximumLength) {
         ChunkCoord cursor = start;
@@ -97,8 +125,7 @@ public final class HierarchicalBridgePlanner {
             return false;
         }
 
-        // Biome tags catch oceans/rivers; the deterministic ocean-floor height
-        // also catches inland lakes whose biome is plains or forest.
+        // 主干道沿用原规则，保留生物群系判定。
         return LostCityTerrainFeature.isWaterBiome(provider, coord)
                 || provider.getHeightmap(coord).getHeight() < source.waterLevel;
     }

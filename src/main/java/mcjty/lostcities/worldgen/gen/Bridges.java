@@ -11,6 +11,7 @@ import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import mcjty.lostcities.worldgen.lost.cityassets.BuildingPart;
 import mcjty.lostcities.worldgen.lost.cityassets.CompiledPalette;
 import mcjty.lostcities.worldgen.lost.cityassets.Palette;
+import mcjty.lostcities.worldgen.street.PlannedRoadType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -33,6 +34,7 @@ public class Bridges {
         }
     }
 
+    /** 复用 LC 模板、变换和支撑生成，次干道桥的支撑顶面下移，避免覆盖平齐的桥面。 */
     private static void generateBridge(LostCityTerrainFeature feature, BuildingInfo info, BuildingPart bt, Orientation orientation) {
         CompiledPalette compiledPalette = feature.computePalette(info, bt);
         ChunkDriver driver = feature.getDriver();
@@ -89,6 +91,9 @@ public class Bridges {
             supportPalette = info.getCompiledPalette();
         }
         if (info.profile.BRIDGE_SUPPORTS && (support != null || supportPartName != null)) {
+            boolean secondary = info.provider.getStreetGenerationMode().isPlanned()
+                    && info.rawPlannedRoadType == PlannedRoadType.SECONDARY;
+            int supportTop = secondary ? bridgeLevel - 1 : info.profile.GROUNDLEVEL;
             BlockState sup = support == null ? null : supportPalette.get(support);
             if (support != null && sup == null) {
                 throw new RuntimeException("Cannot find support block '" + support + "' for bridge part '" + bt.getName() + "'!");
@@ -101,7 +106,8 @@ public class Bridges {
                     BuildingPart supportPart = AssetRegistries.PARTS.getOrThrow(info.provider.getWorld(), supportPartName);
                     Supports.generatePart(feature, info, supportPart, transform, bridgeLevel - 1);
                 } else {
-                    for (int y = info.waterLevel - 10; y <= info.groundLevel; y++) {
+                    int pillarTop = secondary ? supportTop : info.groundLevel;
+                    for (int y = info.waterLevel - 10; y <= pillarTop; y++) {
                         driver.current(7, y, 7).block(sup);
                         driver.current(7, y, 8).block(sup);
                         driver.current(8, y, 7).block(sup);
@@ -113,13 +119,13 @@ public class Bridges {
                 // Connection to the side section
                 if (orientation == Orientation.X) {
                     int x = 0;
-                    driver.current(x, info.profile.GROUNDLEVEL, 6);
+                    driver.current(x, supportTop, 6);
                     for (int z = 6; z <= 9; z++) {
                         driver.block(sup).incZ();
                     }
                 } else {
                     int z = 0;
-                    driver.current(6, info.profile.GROUNDLEVEL, z);
+                    driver.current(6, supportTop, z);
                     for (int x = 6; x <= 9; x++) {
                         driver.block(sup).incX();
                     }
@@ -129,13 +135,13 @@ public class Bridges {
                 // Connection to the side section
                 if (orientation == Orientation.X) {
                     int x = 15;
-                    driver.current(x, info.profile.GROUNDLEVEL, 6);
+                    driver.current(x, supportTop, 6);
                     for (int z = 6; z <= 9; z++) {
                         driver.block(sup).incZ();
                     }
                 } else {
                     int z = 15;
-                    driver.current(6, info.profile.GROUNDLEVEL, z);
+                    driver.current(6, supportTop, z);
                     for (int x = 6; x <= 9; x++) {
                         driver.block(sup).incX();
                     }
