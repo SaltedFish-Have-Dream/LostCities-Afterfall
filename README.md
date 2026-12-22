@@ -1,6 +1,6 @@
 # LostCities
 
-AfterFall fork · [Multi-centre districts and map export](docs/afterfall_districts.md) · [V2.1 共享网格、区域权重与查询 API](docs/afterfall_custom_zones_v2.md) · [V3 路网优化](docs/afterfall_roads_v3.md) · [V4 自适应路网、街区分割与 V4.3 次干道桥梁](docs/afterfall_roads_v4.md)
+AfterFall fork · [Multi-centre districts and map export](docs/afterfall_districts.md) · [V2.1 共享网格、区域权重与查询 API](docs/afterfall_custom_zones_v2.md) · [V3 路网优化](docs/afterfall_roads_v3.md) · [V4 自适应路网、次干道桥梁与 V4.4 最小街区尺寸](docs/afterfall_roads_v4.md)
 
 Developer documentation:
 

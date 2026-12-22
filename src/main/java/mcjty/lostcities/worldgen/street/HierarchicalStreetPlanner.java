@@ -94,8 +94,22 @@ public final class HierarchicalStreetPlanner {
 
     /** 复用内街及错位接长的查询规则，调用者已排除主路及相邻街区。 */
     PlannedRoadType inside(BlockLayout block, int x, int z) {
+        if (pastCorner(block, x, z)) return PlannedRoadType.NONE;
         return interior(block, Math.max(block.westX + 1, Math.min(x, block.eastX - 1)),
                 Math.max(block.northZ + 1, Math.min(z, block.southZ - 1))).roadType;
+    }
+
+    /** 内街在内包矩形边上已侧接主路弯角时，取消边界外的平行接长段，避免两排路面紧贴。 */
+    private boolean pastCorner(BlockLayout block, int x, int z) {
+        if (settings.minBlockWidth() == 0) return false;
+        PrimaryRoutes frame = block.routes;
+        if (x < block.westX || x > block.eastX) {
+            return frame.contains(x, z - 1) || frame.contains(x, z + 1);
+        }
+        if (z < block.northZ || z > block.southZ) {
+            return frame.contains(x - 1, z) || frame.contains(x + 1, z);
+        }
+        return false;
     }
 
     public PlannedStreetInfo getStreetInfo(int chunkX, int chunkZ) {
@@ -122,6 +136,7 @@ public final class HierarchicalStreetPlanner {
             int ownerZ = chunkZ < frame.north().at(chunkX) ? block.northZ - 4
                     : chunkZ > frame.south().at(chunkX) ? block.southZ + 4 : chunkZ;
             if (ownerX != chunkX || ownerZ != chunkZ) block = getBlockLayout(ownerX, ownerZ);
+            if (pastCorner(block, chunkX, chunkZ)) return new RawRoad(PlannedRoadType.NONE, block, null);
             // 缩进带沿法向延长接边的次干道和支路。最外一排不含平行道路，角部留给建筑。
             int x = Math.max(block.westX + 1, Math.min(chunkX, block.eastX - 1));
             int z = Math.max(block.northZ + 1, Math.min(chunkZ, block.southZ - 1));
@@ -133,7 +148,8 @@ public final class HierarchicalStreetPlanner {
             RoadDirection direction = dx > 0 ? RoadDirection.EAST : dx < 0 ? RoadDirection.WEST
                     : dz > 0 ? RoadDirection.SOUTH : RoadDirection.NORTH;
             int distance = 1;
-            while (distance < 4 && !block.routes.contains(chunkX - dx * distance, chunkZ - dz * distance)) distance++;
+            while (distance < 4 && !block.routes.contains(chunkX - dx * distance, chunkZ - dz * distance)
+                    && !pastCorner(block, chunkX - dx * distance, chunkZ - dz * distance)) distance++;
             return new RawRoad(road.roadType, block, new TertiaryRoadSegment(road.tertiary.id(),
                     chunkX - dx * distance, chunkZ - dz * distance, direction,
                     distance + Math.abs(chunkX - x) + Math.abs(chunkZ - z) - 1));
@@ -268,6 +284,12 @@ public final class HierarchicalStreetPlanner {
         long roll = hash(OFFSET_SALT, line, 0, axis);
         // 极小间距取 2，保证两条相邻路之间有净空，并为转向预留直行段。
         int width = across < 11 || (roll & 1) == 0 ? 2 : 3;
+        // 自定义密集网格中，两条主路向内偏移也要容得下一个街区。默认间距 12、净宽 4 不受影响。
+        if (settings.minBlockWidth() > 0) {
+            width = Math.min(width, (across - settings.minBlockWidth() - 1) / 2);
+            // 单格横移会使弯角的两排道路紧贴，空间不足时保持直线。
+            if (width < 2) return 0;
+        }
         return (roll & 2) == 0 ? width : -width;
     }
 
@@ -617,18 +639,20 @@ public final class HierarchicalStreetPlanner {
         return localBranch(id, x0, x1, z0, z1, settings.tertiaryMaxLength());
     }
 
-    /** 判断转弯围地和尽头路的服务范围。贯通路要在两侧各留至少两排建筑。 */
+    /** 转弯按围住的内角净尺寸判断，直穿检查两侧。开口的短尽头路沿用原有约束。 */
     boolean useful(Branch path, int x0, int x1, int z0, int z1) {
         TertiaryRoadSegment first = path.first;
-        // 转角占一格，扣除后两边至少各两格，排除 1×1 和狭长小环。
-        if (path.exit != null) return first.length() >= 3 && path.exit.length() >= 2;
+        int minimum = Math.max(2, settings.minBlockWidth());
+        // 转角只计入第一段，第二段的长度已经扣除了转角。
+        if (path.exit != null) return first.length() > minimum && path.exit.length() >= minimum;
         boolean vertical = first.direction().stepX() == 0;
         int span = vertical ? z1 - z0 : x1 - x0;
         int margin = vertical ? Math.min(first.originX() - x0, x1 - first.originX())
                 : Math.min(first.originZ() - z0, z1 - first.originZ());
         if (margin < 3) return false;
         // 直穿优先。尽头只服务较深地块，末端不紧贴对街。
-        if (first.length() == span - 1) return first.length() <= settings.throughMaxLength();
+        if (first.length() == span - 1) return first.length() >= minimum && margin > minimum
+                && first.length() <= settings.throughMaxLength();
         return span >= 8 && first.length() >= 3 && first.length() <= 4;
     }
 
@@ -638,7 +662,8 @@ public final class HierarchicalStreetPlanner {
         int min = settings.tertiaryMinLength();
         int max = settings.tertiaryMaxLength();
         // 两侧各留一排建筑，小巷不挤在已有道路旁。
-        if (max < min || x1 - x0 < 4 || z1 - z0 < 4) return null;
+        if (max < min || x1 - x0 < 4 || z1 - z0 < 4
+                || Math.min(x1 - x0, z1 - z0) <= settings.minBlockWidth()) return null;
         // 三类路径独立于原有街区概率。优先在可放下的方向尝试贯通。
         int shape = floorModHash(mix64(id ^ SHAPE_SALT), 3);
         long side = mix64(id ^ TERTIARY_SIDE_SALT);
@@ -648,6 +673,12 @@ public final class HierarchicalStreetPlanner {
         if (shape == 0) {
             boolean acrossX = width - 1 >= min && width - 1 <= throughMax;
             boolean acrossZ = depth - 1 >= min && depth - 1 <= throughMax;
+            if (settings.minBlockWidth() > 0) {
+                // 先尝试可容纳两块完整用地的轴向，再决定是否改用尽头路。
+                acrossX &= depth >= 2 * (settings.minBlockWidth() + 1);
+                acrossZ &= width >= 2 * (settings.minBlockWidth() + 1);
+                if (!acrossX && !acrossZ) return null;
+            }
             if (acrossX || acrossZ) {
                 vertical = acrossZ && (!acrossX || vertical);
             } else {
@@ -667,6 +698,11 @@ public final class HierarchicalStreetPlanner {
         long position = mix64(id ^ TERTIARY_ORIGIN_SALT);
         long lengthRoll = mix64(id ^ TERTIARY_LENGTH_SALT);
         int offset = 2 + floorModHash(position, across - 3);
+        if (shape == 0 && settings.minBlockWidth() > 0) {
+            // 原抽样点合法时保持原位，越界才向内移动至最近的合法分隔线。
+            int setback = settings.minBlockWidth() + 1;
+            offset = Math.max(setback, Math.min(across - setback, offset));
+        }
         int length = along - 1;
         if (shape == 1 && max >= 3 && min <= along + across - 5) {
             // 入口到转角至少两格，转角到侧边至少两格，转角只计一次。

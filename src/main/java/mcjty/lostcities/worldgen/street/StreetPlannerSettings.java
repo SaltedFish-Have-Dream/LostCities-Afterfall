@@ -24,10 +24,14 @@ public record StreetPlannerSettings(
         int lotGridSize,
         int throughMaxLength,
         boolean removeNarrowLoops,
-        int secondaryBridgeMaxLength
+        int secondaryBridgeMaxLength,
+        int minBlockWidth
 ) {
     /** 验证维度快照。V3 上限低于下限时该街区不出支路。 */
     public StreetPlannerSettings {
+        if (minBlockWidth != 0 && (minBlockWidth < 3 || minBlockWidth > 6)) {
+            throw new IllegalArgumentException("Minimum block width must be 3 to 6 chunks, or 0 for older modes");
+        }
         if (secondaryBridgeMaxLength < 0 || secondaryBridgeMaxLength > 6) {
             throw new IllegalArgumentException("Secondary bridge length must be between 0 and 6 chunks");
         }
@@ -45,6 +49,9 @@ public record StreetPlannerSettings(
         if (minimumRoadSeparation < 2 || minimumEdgeDistance < 2) {
             throw new IllegalArgumentException("Road separation and edge distance must be at least 2 chunks");
         }
+        // V4.4 的净宽不含道路。统一提高主路退距和内街间距，让条数预算、递归分割和直角布局共用硬下限。
+        minimumRoadSeparation = Math.max(minimumRoadSeparation, minBlockWidth + 1);
+        minimumEdgeDistance = Math.max(minimumEdgeDistance, minBlockWidth + 1);
         if (tertiaryChance < 0 || tertiaryChance > 1 || tertiaryMinLength < 1 || tertiaryMaxLength < 1 || (!adaptive && tertiaryMinLength > tertiaryMaxLength)) {
             throw new IllegalArgumentException("Invalid tertiary road settings");
         }
@@ -83,7 +90,8 @@ public record StreetPlannerSettings(
                 adaptive ? profile.ADAPTIVE_BRANCH_MAX_LENGTH : profile.TERTIARY_ROAD_MAX_LENGTH,
                 adaptive, irregular, routed, subdivide ? Math.max(1, areaSize) : 0,
                 connected ? profile.ADAPTIVE_THROUGH_MAX_LENGTH : 0,
-                mode == StreetGenerationMode.ADAPTIVE_GRID_V4_2_1 || mode == StreetGenerationMode.ADAPTIVE_GRID_V4_3,
-                mode == StreetGenerationMode.ADAPTIVE_GRID_V4_3 ? profile.PLANNED_SECONDARY_BRIDGE_MAX_LENGTH : 0);
+                mode == StreetGenerationMode.ADAPTIVE_GRID_V4_2_1 || mode.supportsSecondaryBridges(),
+                mode.supportsSecondaryBridges() ? profile.PLANNED_SECONDARY_BRIDGE_MAX_LENGTH : 0,
+                mode == StreetGenerationMode.ADAPTIVE_GRID_V4_4 ? profile.ADAPTIVE_MIN_BLOCK_WIDTH : 0);
     }
 }

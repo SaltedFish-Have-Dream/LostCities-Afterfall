@@ -1,3 +1,6 @@
+1.20-7.5.13-afterfall.11:
+- Added ADAPTIVE_GRID_V4_4. Newly enclosed blocks now span at least four chunks in each direction by default. Short road repairs and secondary bridges respect that limit.
+
 1.20-7.5.13-afterfall.10:
 - Added ADAPTIVE_GRID_V4_3 for short secondary road bridges. Each primary block can gain one crossing, with checks for nearby primary roads, short loops and blocked approaches.
 

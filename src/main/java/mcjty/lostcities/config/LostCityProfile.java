@@ -214,6 +214,7 @@ public class LostCityProfile implements ILostCityProfile {
     public float ADAPTIVE_BRANCH_CHANCE = .55f;
     public int ADAPTIVE_BRANCH_MAX_LENGTH = 6;
     public int ADAPTIVE_THROUGH_MAX_LENGTH = 10;
+    public int ADAPTIVE_MIN_BLOCK_WIDTH = 4;
     public int PRIMARY_ROAD_SPACING_X = 8;
     public int PRIMARY_ROAD_SPACING_Z = 8;
     public float PRIMARY_ROAD_OPTIONAL_CHANCE = .45f;
@@ -442,7 +443,8 @@ public class LostCityProfile implements ILostCityProfile {
                 new String[] { StreetGenerationMode.LEGACY.name(), StreetGenerationMode.HIERARCHICAL_GRID_V1.name(), StreetGenerationMode.ADAPTIVE_GRID_V3.name(),
                         StreetGenerationMode.ADAPTIVE_GRID_V3_2.name(), StreetGenerationMode.ADAPTIVE_GRID_V4.name(),
                         StreetGenerationMode.ADAPTIVE_GRID_V4_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_2.name(),
-                        StreetGenerationMode.ADAPTIVE_GRID_V4_2_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_3.name() });
+                        StreetGenerationMode.ADAPTIVE_GRID_V4_2_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_3.name(),
+                        StreetGenerationMode.ADAPTIVE_GRID_V4_4.name() });
         STREET_GENERATION_MODE = StreetGenerationMode.byName(streetMode);
         // V3 与 V4 共用自适应路网参数。
         ADAPTIVE_PRIMARY_SPACING = cfg.getInt("adaptivePrimarySpacing", CATEGORY_LOSTCITY, ADAPTIVE_PRIMARY_SPACING,
@@ -455,6 +457,9 @@ public class LostCityProfile implements ILostCityProfile {
                 1, 32, "Maximum local road length in chunks (V4.2 uses a separate limit for straight through roads)");
         ADAPTIVE_THROUGH_MAX_LENGTH = cfg.getInt("adaptiveThroughMaxLength", CATEGORY_LOSTCITY, ADAPTIVE_THROUGH_MAX_LENGTH,
                 1, 32, "V4.2 maximum straight through branch length in chunks");
+        // 两条边都按去掉道路后的净尺寸计量，旧存档由维度模式隔离。
+        ADAPTIVE_MIN_BLOCK_WIDTH = cfg.getInt("adaptiveMinBlockWidth", CATEGORY_LOSTCITY, ADAPTIVE_MIN_BLOCK_WIDTH,
+                3, 6, "V4.4 minimum enclosed block width and depth in chunks, excluding roads");
         PRIMARY_ROAD_SPACING_X = cfg.getInt("primaryRoadSpacingX", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_X,
                 8, 128, "Horizontal chunk spacing of candidate north/south primary-road corridors");
         PRIMARY_ROAD_SPACING_Z = cfg.getInt("primaryRoadSpacingZ", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_Z,

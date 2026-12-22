@@ -32,7 +32,7 @@ public final class StreetAccess {
     }
 
     private static final byte GAP = -2;
-    private static final byte OUTSIDE = -1, EMPTY = 0, BRANCH = 1, SECONDARY = 2, PRIMARY = 3;
+    private static final byte OUTSIDE = -1, EMPTY = 0, BRANCH = 1, SECONDARY = 2, PRIMARY = 3, PROPOSED = 4;
     private static final int MAX_SIDE = 32;
     private static final int MAX_ROADS = 160;
     private static final int MAX_STRIP_LENGTH = 8;
@@ -69,7 +69,7 @@ public final class StreetAccess {
         int slot = (int) HierarchicalStreetPlanner.mix64(key) & (CACHE_SIZE - 1);
         Plan plan = cache.get(slot);
         if (plan == null || plan.key != key) {
-            Work work = new Work(west, north, width, height, land);
+            Work work = new Work(west, north, width, height, land, roads.settings().minBlockWidth());
             byte[] cells = work.build(roads, block);
             plan = new Plan(key, west, north, width, cells, work.span());
             cache.set(slot, plan);
@@ -79,7 +79,7 @@ public final class StreetAccess {
 
     /** 单次构建独占的工作区。四条实际主路组成外圈，所有内街至少距数组边缘一格。 */
     private static final class Work {
-        private final int west, north, width;
+        private final int west, north, width, minBlockWidth;
         private final Land land;
         private final byte[] cells, sampled;
         private final int[] steps, queue;
@@ -88,10 +88,11 @@ public final class StreetAccess {
         private int near = -1, far = -1;
 
         /** 使用扁平数组和可复用队列，避免逐个路面分配图节点。 */
-        Work(int west, int north, int width, int height, Land land) {
+        Work(int west, int north, int width, int height, Land land, int minBlockWidth) {
             this.west = west;
             this.north = north;
             this.width = width;
+            this.minBlockWidth = minBlockWidth;
             this.land = land;
             steps = new int[]{-width, -1, 1, width};
             cells = new byte[width * height];
@@ -138,7 +139,8 @@ public final class StreetAccess {
                 flood();
                 finish(roads.settings());
                 int step = near / width == far / width ? 1 : width;
-                if (approach(near - step) && approach(far + step) && !shortLoop(near, far)) return cells;
+                if (approach(near - step) && approach(far + step) && !shortLoop(near, far)
+                        && fitsBothSides(near, far, step)) return cells;
                 System.arraycopy(original, 0, cells, 0, cells.length);
                 near = far = -1;
                 Arrays.fill(linked, false);
@@ -159,8 +161,8 @@ public final class StreetAccess {
             }
             pruneStubs();
             cleanBranches(settings.throughMaxLength());
-            // 补线和原有道路可能共同围住一排楼，必须等所有接入口确定后再处理。
-            if (settings.removeNarrowLoops()) removeNarrowLoops();
+            // V4.4 已逐段检查新增闭环，旧存档仍按原顺序裁掉单排窄环。
+            if (minBlockWidth == 0 && settings.removeNarrowLoops()) removeNarrowLoops();
         }
 
         /** 快照只保存绝对坐标，不保留规划时的环境查询对象。 */
@@ -212,7 +214,8 @@ public final class StreetAccess {
                         || !bridgeSite(start - step, false) || !bridgeSite(end + step, false)) continue;
                 near = start;
                 far = end;
-                return true;
+                if (fitsBothSides(near, far, step)) return true;
+                near = far = -1;
             }
             return false;
         }
@@ -385,6 +388,73 @@ public final class StreetAccess {
             return available(i);
         }
 
+        /** 临时标记候选的空地，已存在的支路不改等级。检查完立即还原，不影响后续候选。 */
+        private void mark(int from, int to, int step, byte before, byte after) {
+            for (int i = from + step; i != to; i += step) {
+                if (cells[i] == before) cells[i] = after;
+            }
+        }
+
+        /** 只检查新增连接。中间格已通过两侧净空检查，不可能从侧面分叉。 */
+        private boolean fitsLink(int from, int to, int step) {
+            if (minBlockWidth == 0) return true;
+            mark(from, to, step, EMPTY, PROPOSED);
+            boolean valid = fitsBothSides(from, from + step, step);
+            mark(from, to, step, PROPOSED, EMPTY);
+            return valid;
+        }
+
+        /** 新增一条无分叉线只可能分出两个相邻街区，分别沿两侧边界检查。 */
+        private boolean fitsBothSides(int from, int to, int step) {
+            return minBlockWidth == 0 || (fitsFace(from, to, step) && fitsFace(to, from, -step));
+        }
+
+        /** 沿道路中心线贴右边行走。两轴跨度都大于净宽下限时即可退出，不必遍历整块用地。 */
+        private boolean fitsFace(int start, int next, int step) {
+            int minX = start % width, maxX = minX, minZ = start / width, maxZ = minZ;
+            int previous = start, current = next;
+            // 每格最多四条有向边。折角、支路和桥头都在同一局部图中，不查询地形或邻区。
+            for (int remaining = 4 * cells.length; remaining > 0; remaining--) {
+                int x = current % width, z = current / width;
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minZ = Math.min(minZ, z);
+                maxZ = Math.max(maxZ, z);
+                if (maxX - minX > minBlockWidth && maxZ - minZ > minBlockWidth) return true;
+                int right = Math.abs(step) == 1 ? step * width : -step / width;
+                // 依次尝试右转、直行、左转和原路返回。开口路段会沿反向边回到起点。
+                int forward = neighbor(current, right);
+                if (forward >= 0) {
+                    step = right;
+                } else if ((forward = neighbor(current, step)) < 0) {
+                    forward = neighbor(current, -right);
+                    if (forward >= 0) {
+                        step = -right;
+                    } else {
+                        forward = previous;
+                        step = -step;
+                    }
+                }
+                if (current == next && forward == start) return true;
+                if (current == start && forward == next) return false;
+                previous = current;
+                current = forward;
+            }
+            return false;
+        }
+
+        /** 外圈主路按连续处理，次干道桥只在两端之间跨越水面，不允许侧向接入。 */
+        private int neighbor(int i, int step) {
+            if (i == near || i == far) {
+                int axis = near / width == far / width ? 1 : width;
+                if (i == near && step == axis) return far;
+                if (i == far && step == -axis) return near;
+            }
+            int j = i + step;
+            if (j < 0 || j >= cells.length || (Math.abs(step) == 1 && i / width != j / width)) return -1;
+            return cells[j] > EMPTY ? j : -1;
+        }
+
         /** 主路折角也可能围出微型环。禁止补线封闭紧邻的单格院落。 */
         private boolean enclosesLot(int i, int step, int side) {
             int lot = i + side;
@@ -423,7 +493,7 @@ public final class StreetAccess {
                                     break;
                                 }
                             }
-                            if (clear) {
+                            if (clear && fitsLink(i, j, step)) {
                                 best = cost;
                                 start = i;
                                 stride = step;
@@ -437,27 +507,30 @@ public final class StreetAccess {
                 }
             }
             // 孤段无法直穿时先尝试沿河岸转向，再处理已连通的道路。
-            if (best >= 100 && extra > 0 && bendToPrimary()) return true;
-            if (length == 0) return false;
+            if (best >= 100 && extra > 0 && bendToPrimary(false)) return true;
+            // 直穿会围出窄环时，允许已接通的端点在原四格预算内转一次弯。
+            if (length == 0) return minBlockWidth > 0 && extra > 0 && bendToPrimary(true);
             for (int n = 1; n <= length; n++) cells[start + n * stride] = SECONDARY;
             return true;
         }
 
-        /** 从孤立次干道端点侧移后转弯，两臂合计最多新增六格，绕开正前方的断口。 */
-        private boolean bendToPrimary() {
+        /** 孤段允许侧移绕行六格。普通断头最多补四格，侧移后不能折返。 */
+        private boolean bendToPrimary(boolean connected) {
+            int limit = connected ? 4 : 6;
             for (int i = 0; i < cells.length; i++) {
-                if (cells[i] != SECONDARY || linked[i] || degree(i) != 1) continue;
+                if (cells[i] != SECONDARY || linked[i] != connected || degree(i) != 1) continue;
                 for (int step : steps) {
-                    if (cells[i - step] == SECONDARY) continue;
+                    if (!connected && cells[i - step] == SECONDARY) continue;
                     int side = Math.abs(step) == 1 ? width : 1;
-                    for (int n = 1; n <= 5; n++) {
+                    for (int n = 1; n < limit; n++) {
                         int turn = i + n * step;
                         if (cells[turn] != EMPTY || !clearSides(turn, step)) break;
                         // 转角前方应为空，防止本应直行的位置产生多余入口。
                         if (cells[turn + step] > EMPTY) break;
                         for (int d = -side; d <= side; d += 2 * side) {
+                            if (connected && cells[i + d] >= SECONDARY) continue;
                             int m = 1;
-                            while (m + n <= 6 && cells[turn + m * d] == EMPTY && clearSides(turn + m * d, d)) m++;
+                            while (m + n <= limit && cells[turn + m * d] == EMPTY && clearSides(turn + m * d, d)) m++;
                             int target = turn + m * d;
                             if (m < 2 || (!linked[target] && !anchor(target))) continue;
                             // 先确认目标，再检查两臂。失败时不留下半条路。
@@ -468,6 +541,12 @@ public final class StreetAccess {
                             if (b < m) continue;
                             for (a = 1; a <= n; a++) cells[i + a * step] = SECONDARY;
                             for (b = 1; b < m; b++) cells[turn + b * d] = SECONDARY;
+                            // 两臂均由空地生成，拒绝时整体撤回，再尝试下一个方向。
+                            if (!fitsBothSides(i, i + step, step)) {
+                                for (a = 1; a <= n; a++) cells[i + a * step] = EMPTY;
+                                for (b = 1; b < m; b++) cells[turn + b * d] = EMPTY;
+                                continue;
+                            }
                             return true;
                         }
                     }
@@ -547,6 +626,7 @@ public final class StreetAccess {
             int target = from + step * end;
             if (end <= length + 1 || !(cells[target] == SECONDARY || anchor(target))) return false;
             for (int n = length + 1; n < end; n++) if (!free(from + n * step)) return false;
+            if (!fitsLink(from + length * step, target, step)) return false;
             for (int n = length + 1; n < end; n++) {
                 int i = from + n * step;
                 cells[i] = BRANCH;

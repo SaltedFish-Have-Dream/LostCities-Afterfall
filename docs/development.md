@@ -44,6 +44,16 @@ again in `HierarchicalBridgePlanner` only after the snapshot is published.
 The normal LC bridge part, orientation and supports are reused. Inspect the
 span with `/lostcities debug` on a water chunk in the new dimension.
 
+V4.4 converts the minimum interior width to a centerline distance in
+`StreetPlannerSettings`. Apply it before selecting cuts and through streets.
+Keep `pastCorner` consistent in raw queries and clipped layouts. Clipping can
+only remove edges. Each new unbranched repair may split a face, so check the
+two sides before accepting it. `StreetAccess.Work.fitsFace` walks directed
+edges in right-hand order and stops as soon as both spans suffice. A reversed
+starting edge indicates an open link. The bridge acts as a single edge between
+banks. This check makes no terrain calls and must not overwrite the queue
+used by branch cleanup. Retain the single-row trimming pass for older modes.
+
 `GlobalTodo` keeps a separate queue for each chunk, scoped to the level
 instance. With `forceSaplingGrowth` enabled, the server checks the sapling's
 chunk and its eight neighbors with `getChunkNow` before polling the queue.
