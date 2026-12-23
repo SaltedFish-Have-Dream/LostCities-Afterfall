@@ -1,5 +1,50 @@
 # Development notes
 
+## Single-building placement
+
+[AfterFall V1 placement](afterfall_building_placement.md) reads building rules after city-style inheritance.
+Only eligible, naturally selected single buildings in planned street modes use the filtered pool.
+The four-neighbor lookup reads the street preview, multi-building footprint and lower planning stages.
+Keep final neighbor characteristics and building information out of this lookup to avoid cyclic dependencies.
+The chunk plan holds the decision. All floors share it, and the block-state rotation cache lives for one building chunk.
+
+Since V1.1, `BuildingRotation` supplies the common transform for single-building generation and edit mode.
+Use the native result if it changed. Keep fallback rotation limited to standard spatial properties.
+Treat palette NBT as shared. Copy it before setting the block entity type and world position.
+Rotation applies to placement coordinates and block states. Leave custom NBT fields unchanged
+in generation, preview and export. Preserve the original edit snapshot mode when reading older chunks.
+
+## Multi-building rotation
+
+In [V1.2.0](afterfall_building_placement.md), a multi-building can opt into `allowRotation`.
+`MultiChunk` draws a starting turn from a separate seeded sequence. Rectangles alternate footprints
+within the existing attempt budget. Keep the shared `MultiBuilding.Layout` from the successful attempt
+on every occupied cell. Predefined cities use the raw template. Scattered plans supply their existing turn.
+
+`MultiPos` and the public dimensions remain relative to the physical northwest corner. Use those bounds
+for roads, terrain, structure avoidance and exterior walls. The layout maps each world offset back to
+`buildings[x][z]`. Apply its forward turn to the 16×16 part and its block states.
+Only the rotated location of template (0,0) supplies the shared floor counts, ground height and palette.
+Other sections can read that root directly. The root must never request a child's final building info.
+Reseed a local random source per floor and part list so missing overlays cannot shift later choices.
+Matched variant lists require corresponding order and length after condition filtering.
+
+## Multi-building frontage
+
+V1.2.1 reads the optional multi-building `placement` rule from the combination asset.
+The nested `entrance` is a zero-based template coordinate on the selected front edge.
+Project it with `Layout.worldX/worldZ` before looking one chunk outward. The floor root remains template (0,0).
+
+`MultiChunk` reserves the original successful footprints before processing required and preferred lots.
+Release only the current reservation. A changed footprint must pass the original placement checks.
+Use the remaining attempt budget, capped at six for preferred lots, with an independent relocation sequence.
+An unmatched preferred lot returns to its reservation. A required lot can be lost.
+
+`MultiFrontage` caches protected street surfaces for one planning pass, including a one-chunk border.
+It uses the same ground calculation as generation. Keep its road queries below the multi-building planning
+stage. Calling the single-building lookup here can recursively start a neighboring grid.
+Only the chosen placement stores a road grade. Shared template layouts remain immutable.
+
 ## Parallel world generation
 
 Each `HierarchicalStreetPlanner` caches up to 4,096 immutable layouts. Chunks

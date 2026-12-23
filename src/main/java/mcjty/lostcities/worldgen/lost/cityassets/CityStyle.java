@@ -10,6 +10,7 @@ import mcjty.lostcities.worldgen.lost.regassets.data.StreetParts;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.CommonLevelAccessor;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 
@@ -20,6 +21,7 @@ public class CityStyle implements ILostCityCityStyle {
     private final Set<String> stuffTags = new HashSet<>();
 
     private final List<ObjectSelector> buildingSelector = new ArrayList<>();
+    private SingleBuildingPool singleBuildingPool;
     private final List<ObjectSelector> bridgeSelector = new ArrayList<>();
     private final List<ObjectSelector> largeBridgeSelector = new ArrayList<>();
     private final List<ObjectSelector> parkSelector = new ArrayList<>();
@@ -344,6 +346,7 @@ public class CityStyle implements ILostCityCityStyle {
         return sphereGlassBlock;
     }
 
+    /** 合并继承风格，最后一次性发布完整的单栋候选表。 */
     @Override
     public void init(CommonLevelAccessor level) {
         if (initialized) {
@@ -469,6 +472,7 @@ public class CityStyle implements ILostCityCityStyle {
                     bridgeSupportPart = inheritFrom.bridgeSupportPart;
                 }
             }
+            singleBuildingPool = SingleBuildingPool.compile(level, buildingSelector);
             initialized = true;
         }
     }
@@ -549,6 +553,13 @@ public class CityStyle implements ILostCityCityStyle {
         return getRandomFromList(random, fountainSelector, pos);
     }
 
+    /** 没有配置临街建筑时返回空值，旧风格不增加邻区查询。 */
+    @Nullable
+    public SingleBuildingPool getSingleBuildingPool() {
+        return singleBuildingPool;
+    }
+
+    /** 保留原版单栋随机选择器，供未启用临街规则的风格使用。 */
     public String getRandomBuilding(Random random, ChunkCoord pos) {
         return getRandomFromList(random, buildingSelector, pos);
     }

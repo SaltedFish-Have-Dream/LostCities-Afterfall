@@ -7,6 +7,7 @@ import mcjty.lostcities.varia.Tools;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
+import mcjty.lostcities.worldgen.lost.BuildingRotation;
 import mcjty.lostcities.worldgen.lost.cityassets.BuildingPart;
 import mcjty.lostcities.worldgen.lost.cityassets.CompiledPalette;
 import mcjty.lostcities.worldgen.lost.regassets.BuildingPartRE;
@@ -86,6 +87,7 @@ public final class PartUpdater {
         return new Result(workspace.root(), exported, conflicts, errors);
     }
 
+    /** 将实际编辑结果还原到模板局部坐标，保留各类部件的空气语义。 */
     private static List<BuildingPartRE> updatePart(ServerLevel level, IDimensionInfo dimension, ChunkPartData data,
                                                    EditPalettes editPalettes, BuildingPartRE original, ResourceLocation id,
                                                    List<ChunkPartData.Cell> changes) {
@@ -97,6 +99,7 @@ public final class PartUpdater {
         for (ChunkPartData.Placement placement : data.placements()) {
             if (id.equals(DataTools.fromName(placement.partName()))) {
                 ChunkCoord coord = paletteCoord(level, placement);
+                // 同一调色板来源只编译一次，避免重复访问相邻区块。
                 CompiledPalette palette = palettes.computeIfAbsent(coord,
                         key -> editPalettes.compile(level, BuildingInfo.getBuildingInfo(key, dimension), part));
                 used.addAll(palette.getCharacters());
@@ -123,12 +126,13 @@ public final class PartUpdater {
                     continue;
                 }
             }
+            // 逆向映射需区分同一模板的不同朝向。
             Map<ChunkPartData.Material, List<Character>> reversePalette = symbols.computeIfAbsent(placement,
                     key -> reversePalette(palette, feature, key));
             BlockState desired = cell.current();
             if (desired.isAir()) {
                 desired = switch (placement.mode()) {
-                    case HARD_AIR_PART -> Blocks.STRUCTURE_VOID.defaultBlockState();
+                    case HARD_AIR_PART, ROTATED_BUILDING, FURNISHED_BUILDING -> Blocks.STRUCTURE_VOID.defaultBlockState();
                     case PART, WATER_LEVEL_PART -> Blocks.CAVE_AIR.defaultBlockState();
                     case BRIDGE, SUPPORT, SCATTERED_SUPPORT -> Blocks.AIR.defaultBlockState();
                 };
@@ -136,15 +140,18 @@ public final class PartUpdater {
             Character symbol = findSymbol(reversePalette, new ChunkPartData.Material(desired, cell.blockEntity()), initial);
             if (symbol == null) {
                 BlockState state = untransform(feature, placement, desired);
+                // 仅还原方块状态的朝向，保留玩家编辑的方块实体数据。
                 symbol = additions.computeIfAbsent(new ChunkPartData.Material(state, cell.blockEntity()), s -> allocateSymbol(used));
             }
 
             Occurrence occurrence = new Occurrence(placement, cell.worldY() - y);
+            // 合并同一次铺设中不同位置的编辑。
             occurrences.computeIfAbsent(occurrence, key -> new LinkedHashMap<>()).put(cell.sourceIndex(), symbol);
         }
         List<BuildingPartRE> result = new ArrayList<>();
         Set<Map<Integer, Character>> variants = mergeOccurrences(occurrences);
         for (Map<Integer, Character> edits : variants) {
+            // 只有符号实际改变或存在多套变体时才导出。
             if (variants.size() > 1 || edits.entrySet().stream().anyMatch(e -> e.getValue() != sourceSymbol(original, e.getKey()))) {
                 result.add(replace(original, local, edits, additions));
             }
@@ -176,6 +183,7 @@ public final class PartUpdater {
         return used;
     }
 
+    /** 按放置后的方块状态和实体数据建立符号索引。 */
     private static Map<ChunkPartData.Material, List<Character>> reversePalette(CompiledPalette palette, LostCityTerrainFeature feature,
                                                                  ChunkPartData.Placement placement) {
         Map<ChunkPartData.Material, List<Character>> symbols = new HashMap<>();
@@ -190,6 +198,7 @@ public final class PartUpdater {
                         continue;
                     }
                     CompoundTag tag = BlockEntityTemplate.expected(state, BlockEntityTemplate.payload(info));
+                    // 保留映射到同一方块和实体数据的全部候选符号。
                     List<Character> candidates = symbols.computeIfAbsent(new ChunkPartData.Material(state, tag), s -> new ArrayList<>());
                     // Special entries may run generation hooks, so prefer a plain mapping.
                     if (info == null) {
@@ -211,11 +220,23 @@ public final class PartUpdater {
         return candidates.isEmpty() ? null : candidates.get(0);
     }
 
+    /** 使用生成时记录的旋转方式，供调色板预览和反向查找共同调用。 */
     static BlockState transform(LostCityTerrainFeature feature, ChunkPartData.Placement placement, BlockState state) {
+        if (placement.mode() == ChunkPartData.Mode.FURNISHED_BUILDING) {
+            return BuildingRotation.rotate(state, placement.transform().getMcRotation());
+        }
+        if (placement.mode() == ChunkPartData.Mode.ROTATED_BUILDING) {
+            return state.rotate(placement.transform().getMcRotation());
+        }
         return placement.rotatesBlocks() ? feature.transformBlockState(placement.transform(), state) : state;
     }
 
+    /** 优先直接反转家具并核对结果，不可逆的自定义状态继续使用旧的枚举匹配。 */
     private static BlockState untransform(LostCityTerrainFeature feature, ChunkPartData.Placement placement, BlockState state) {
+        if (placement.mode() == ChunkPartData.Mode.FURNISHED_BUILDING) {
+            BlockState local = BuildingRotation.rotate(state, placement.transform().getOpposite().getMcRotation());
+            if (transform(feature, placement, local) == state) return local;
+        }
         if (transform(feature, placement, state) == state) {
             return state;
         }

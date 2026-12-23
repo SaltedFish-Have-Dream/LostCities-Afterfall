@@ -40,11 +40,20 @@ public final class ChunkPartData {
     private static final Map<LevelChunk, ChunkPartData> PREVIEWABLE_CHUNKS = new MapMaker().weakKeys().makeMap();
 
     public enum Mode {
-        PART, HARD_AIR_PART, BRIDGE, SUPPORT, SCATTERED_SUPPORT, WATER_LEVEL_PART
+        PART, HARD_AIR_PART, BRIDGE, SUPPORT, SCATTERED_SUPPORT, WATER_LEVEL_PART,
+        // 单栋使用硬空气并按原版方块状态旋转，旧存档的部件继续沿用原模式。
+        ROTATED_BUILDING,
+        // V1.1 保存家具方块状态的补转规则，已有 V1.0 快照仍按原方式解读。
+        FURNISHED_BUILDING
     }
 
     public record Placement(String partName, int y, int paletteX, int paletteZ, Transform transform, Mode mode,
                             int xSize, int zSize, int slices) {
+
+        /** 生成与预览时需要把结构空位清成空气的模式。 */
+        boolean usesHardAir() {
+            return mode == Mode.HARD_AIR_PART || mode == Mode.ROTATED_BUILDING || mode == Mode.FURNISHED_BUILDING;
+        }
 
         public boolean rotatesBlocks() {
             return transform != Transform.ROTATE_NONE && mode != Mode.BRIDGE && mode != Mode.SCATTERED_SUPPORT;

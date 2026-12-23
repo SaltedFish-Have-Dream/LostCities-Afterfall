@@ -6,6 +6,7 @@ Developer documentation:
 
 - [Asset system and custom expansions](https://mcjty.eu/docs/mods/lost-cities/asset_structure)
 - [City generation](https://mcjty.eu/docs/mods/lost-cities/city_generation)
+- [AfterFall V1.2.1 建筑临街、主入口定位与多区块旋转](docs/afterfall_building_placement.md)
 - [Profile options](https://mcjty.eu/docs/mods/lost-cities/profile_options)
 - [Exporting edits to generated parts](docs/edit_mode.md)
 - [Cavern spawn behavior](docs/profile_options.md#cavern-spawn)

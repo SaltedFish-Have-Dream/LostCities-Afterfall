@@ -1,3 +1,18 @@
+1.20-7.5.13-afterfall.19:
+- Multi-building templates can prefer or require a street along their front or directly outside a chosen entrance tile. Inspect the result with /lostcities debug.
+
+1.20-7.5.13-afterfall.18:
+- Multi-building templates can opt into whole-building rotation with aligned floors and seamless rectangular footprints. Use /lostcities debug to inspect rotated tiles.
+
+1.20-7.5.13-afterfall.17:
+- Building rotation now leaves custom block entity data unchanged, including any lamp and wire links. Furniture still turns with the building.
+
+1.20-7.5.13-afterfall.16:
+- Furnished single-chunk buildings now turn standard directional furniture even when a block has no rotation behavior. SA Decor lamp and hanging wire links rotate with the building, including in edit mode.
+
+1.20-7.5.13-afterfall.15:
+- Single-chunk buildings can now prefer or require a street, specify a minimum road class and turn their designed entrance toward the best adjacent street. Use /lostcities debug to inspect the decision.
+
 1.20-7.5.13-afterfall.14:
 - Added optional C2 suburban redistribution. AfterFall uses a strength of 0.85. Suburbs can form deeper neighborhoods on opposite sides of a city while other sides retain more residential land.
 

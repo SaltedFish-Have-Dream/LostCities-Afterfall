@@ -1230,6 +1230,7 @@ public class LostCityTerrainFeature {
         }
     }
 
+    /** 生成道路或公园，与单栋临街判定共用交通层级检查。 */
     private void generateStreet(BuildingInfo info, ChunkHeightmap heightmap) {
         boolean xRail = info.hasXCorridor();
         boolean zRail = info.hasZCorridor();
@@ -1238,9 +1239,7 @@ public class LostCityTerrainFeature {
         }
 
         Railway.RailChunkInfo railInfo = info.getRailInfo();
-        boolean canDoStreetOrPark = info.getHighwayXLevel() != info.cityLevel && info.getHighwayZLevel() != info.cityLevel
-                && railInfo.getType() != RailChunkType.STATION_SURFACE
-                && (railInfo.getType() != RailChunkType.STATION_EXTENSION_SURFACE || railInfo.getLevel() < info.cityLevel);
+        boolean canDoStreetOrPark = StreetFrontage.allowsStreet(info.cityLevel, info.getHighwayXLevel(), info.getHighwayZLevel(), railInfo);
 
         if (canDoStreetOrPark) {
             int height = info.getCityGroundLevel();
@@ -1811,13 +1810,17 @@ public class LostCityTerrainFeature {
         AIR, WATERLEVEL, VOID
     }
 
-    /**
-     * Generate a part. If 'airWaterLevel' is true then 'hard air' blocks are replaced with water below the waterLevel.
-     * Otherwise they are replaced with air.
-     */
+    /** 通用部件保留原有的标签旋转和硬空气规则。偏移量以方块计。 */
     public int generatePart(BuildingInfo info, IBuildingPart part,
                             Transform transform,
                             int ox, int oy, int oz, HardAirSetting airWaterLevel) {
+        return generatePart(info, part, transform, ox, oy, oz, airWaterLevel, null);
+    }
+
+    /** 同步变换坐标和方块状态。旋转缓存仅限当前区块内的所有楼层。 */
+    private int generatePart(BuildingInfo info, IBuildingPart part, Transform transform,
+                             int ox, int oy, int oz, HardAirSetting airWaterLevel,
+                             Map<BlockState, BlockState> rotatedStates) {
         CompiledPalette compiledPalette = computePalette(info, part);
 
         boolean nowater = part.getMetaBoolean(ILostCities.META_NOWATER);
@@ -1826,6 +1829,8 @@ public class LostCityTerrainFeature {
         if (tracker != null) {
             ChunkPartData.Mode mode = forcedAir || airWaterLevel == HardAirSetting.AIR ? ChunkPartData.Mode.HARD_AIR_PART
                     : airWaterLevel == HardAirSetting.WATERLEVEL ? ChunkPartData.Mode.WATER_LEVEL_PART : ChunkPartData.Mode.PART;
+            // 让编辑预览和反向导出使用相同的整栋旋转语义。
+            if (rotatedStates != null) mode = ChunkPartData.Mode.FURNISHED_BUILDING;
             tracker.startPart(info, part, ox, oy, oz, transform, mode);
         }
 
@@ -1846,7 +1851,16 @@ public class LostCityTerrainFeature {
 
                         Palette.Info inf = compiledPalette.getInfo(c);
 
-                        if (transform != Transform.ROTATE_NONE) {
+                        if (rotatedStates != null) {
+                            // 缓存调色板抽取后的实际状态，不能按字符缓存，否则会冻结随机材质。
+                            BlockState rotated = rotatedStates.get(b);
+                            if (rotated == null) {
+                                // 仅在当前子块第一次遇到该状态时检查原生旋转和家具方向。
+                                rotated = BuildingRotation.rotate(b, transform.getMcRotation());
+                                rotatedStates.put(b, rotated);
+                            }
+                            b = rotated;
+                        } else if (transform != Transform.ROTATE_NONE) {
                             b = transformBlockState(transform, b);
                         }
 
@@ -1940,6 +1954,7 @@ public class LostCityTerrainFeature {
         });
     }
 
+    /** 复制模板的方块实体数据，只设置实际放置坐标和实体类型。 */
     public void placePartBlockEntity(BlockState state, Palette.Info entry) {
         CompoundTag payload = entry == null ? null : entry.blockEntityTag();
         if (payload == null) {
@@ -1951,6 +1966,7 @@ public class LostCityTerrainFeature {
             return;
         }
         BlockPos pos = getDriver().getCurrentCopy();
+        // 调色板由多处放置共享，写入世界坐标前必须复制。
         CompoundTag tag = payload.copy();
         tag.putInt("x", pos.getX());
         tag.putInt("y", pos.getY());
@@ -1960,6 +1976,7 @@ public class LostCityTerrainFeature {
         world.getChunk(pos).setBlockEntityNbt(tag);
         if (state.getBlock() == Blocks.COMMAND_BLOCK) {
             BuildingInfo placedIn = BuildingInfo.getBuildingInfo(new ChunkCoord(provider.getType(), pos.getX() >> 4, pos.getZ() >> 4), provider);
+            // 生成结束后再同步命令方块和启动计划刻。
             placedIn.addPostTodo(pos, () -> {
                 WorldGenLevel inWorld = provider.getWorld();
                 ((ServerChunkCache) inWorld.getChunkSource()).blockChanged(pos);
@@ -2235,7 +2252,11 @@ public class LostCityTerrainFeature {
         }
     }
 
+    /** 整栋建筑共用一次选址方向，包括地下室、屋顶和延迟铺设的第二层部件。 */
     private void generateBuilding(BuildingInfo info, ChunkHeightmap heightmap, ChunkAccess chunk) {
+        Transform rotation = info.getBuildingRotation();
+        // 同一子块的所有楼层复用旋转结果，零度沿用旧路径。
+        Map<BlockState, BlockState> rotatedStates = rotation == Transform.ROTATE_NONE ? null : new IdentityHashMap<>();
         int lowestLevel = info.getBuildingBottomHeight();
         int cellars = info.cellars;
         int floors = info.getNumFloors();
@@ -2257,7 +2278,7 @@ public class LostCityTerrainFeature {
             }
 
             BuildingPart part = info.getFloor(f);
-            generatePart(info, part, Transform.ROTATE_NONE, 0, height, 0, HardAirSetting.AIR);
+            generatePart(info, part, rotation, 0, height, 0, HardAirSetting.AIR, rotatedStates);
             part = info.getFloorPart2(f);
             if (part != null) {
                 part2Map.add(Pair.of(height, part));
@@ -2273,15 +2294,20 @@ public class LostCityTerrainFeature {
         }
 
         if (cellars > 0 && info.getAllowFillers()) {
-            // Underground we replace the glass with the filler
+            // 整栋旋转的地下室只填充建筑外墙，保留跨区块的室内通道。
+            var pos = info.multiBuildingPos;
+            boolean allSides = info.getMultiLayout() == null;
+            boolean north = allSides || pos.z() == 0;
+            boolean south = allSides || pos.isBottomSide();
+            boolean west = allSides || pos.x() == 0;
+            boolean east = allSides || pos.isRightSide();
             for (int x = 0; x < 16; x++) {
-                // Use safe version because this may end up being lower
-                setBlocksFromPalette(x, lowestLevel, 0, Math.min(info.getCityGroundLevel(), info.getZmin().getCityGroundLevel()) + 1, palette, fillerBlock);
-                setBlocksFromPalette(x, lowestLevel, 15, Math.min(info.getCityGroundLevel(), info.getZmax().getCityGroundLevel()) + 1, palette, fillerBlock);
+                if (north) setBlocksFromPalette(x, lowestLevel, 0, Math.min(info.getCityGroundLevel(), info.getZmin().getCityGroundLevel()) + 1, palette, fillerBlock);
+                if (south) setBlocksFromPalette(x, lowestLevel, 15, Math.min(info.getCityGroundLevel(), info.getZmax().getCityGroundLevel()) + 1, palette, fillerBlock);
             }
-            for (int z = 1; z < 15; z++) {
-                setBlocksFromPalette(0, lowestLevel, z, Math.min(info.getCityGroundLevel(), info.getXmin().getCityGroundLevel()) + 1, palette, fillerBlock);
-                setBlocksFromPalette(15, lowestLevel, z, Math.min(info.getCityGroundLevel(), info.getXmax().getCityGroundLevel()) + 1, palette, fillerBlock);
+            for (int z = north ? 1 : 0; z < (south ? 15 : 16); z++) {
+                if (west) setBlocksFromPalette(0, lowestLevel, z, Math.min(info.getCityGroundLevel(), info.getXmin().getCityGroundLevel()) + 1, palette, fillerBlock);
+                if (east) setBlocksFromPalette(15, lowestLevel, z, Math.min(info.getCityGroundLevel(), info.getXmax().getCityGroundLevel()) + 1, palette, fillerBlock);
             }
         }
 
@@ -2295,7 +2321,7 @@ public class LostCityTerrainFeature {
             for (Pair<Integer, BuildingPart> entry : part2Map) {
                 int h = entry.getKey();
                 BuildingPart part = entry.getValue();
-                generatePart(info, part, Transform.ROTATE_NONE, 0, h, 0, HardAirSetting.AIR);
+                generatePart(info, part, rotation, 0, h, 0, HardAirSetting.AIR, rotatedStates);
             }
         }
     }

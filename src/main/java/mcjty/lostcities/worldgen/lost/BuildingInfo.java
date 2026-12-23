@@ -14,6 +14,7 @@ import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.district.DistrictPlanner;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
 import mcjty.lostcities.worldgen.lost.cityassets.*;
+import mcjty.lostcities.worldgen.lost.regassets.data.BuildingPlacement;
 import mcjty.lostcities.worldgen.lost.regassets.data.CitySphereSettings;
 import mcjty.lostcities.worldgen.lost.regassets.data.PredefinedBuilding;
 import mcjty.lostcities.worldgen.lost.regassets.data.PredefinedStreet;
@@ -70,6 +71,10 @@ public class BuildingInfo implements ILostChunkInfo {
     public final MultiPos multiBuildingPos;
     public final ILostCityMultiBuilding multiBuilding;
     public ILostCityBuilding buildingType;
+    // 未接管的模板不分配记录。显式零度仍需保留设计好的入口。
+    private SinglePlacement singlePlacement;
+    // 编辑器手工切换模板时可以独立解除自然生成的方向。
+    @Nullable private MultiBuilding.Layout multiLayout;
 
     public final BuildingPart fountainType;
     public final BuildingPart parkType;
@@ -254,12 +259,11 @@ public class BuildingInfo implements ILostChunkInfo {
         return palette instanceof Style.SelectedPalette selected ? selected.sources() : List.of();
     }
 
+    /** 编辑与生成使用相同的母版原点，避免旋转后从错误的子块读取调色板。 */
     @Nullable
     public ILostCityBuilding getPaletteBuilding() {
-        if (multiBuildingPos.isMulti() && !multiBuildingPos.isTopLeft()) {
-            return calculateTopLeft().getPaletteBuilding();
-        }
-        return hasBuilding ? buildingType : null;
+        BuildingInfo root = multiRoot();
+        return root.hasBuilding ? root.buildingType : null;
     }
 
     @Nullable
@@ -390,11 +394,25 @@ public class BuildingInfo implements ILostChunkInfo {
         return ChunkPlanner.characteristics(coord, provider);
     }
 
+    /** 保留选址时的道路等级供调试，空规则表示全部候选失效。 */
+    public record SinglePlacement(@Nullable BuildingPlacement rule, PlannedRoadType strongest, Transform rotation) {
+        /** 空地只借用模板元数据，不产生入口或独栋退让。 */
+        public boolean rejected() {
+            return rule == null;
+        }
+    }
+
+    /** 随区块特征一起缓存单栋决策，避免修改对外 API 或建立另一份全局缓存。 */
+    private static final class PlannedCharacteristics extends LostChunkCharacteristics {
+        private SinglePlacement placement;
+    }
+
+    /** 先锁定多区块占地和道路，再选择单栋建筑及其朝向。 */
     public static Staged<LostChunkCharacteristics> computeChunkCharacteristics(ChunkCoord coord, IDimensionInfo provider) {
         int chunkX = coord.chunkX();
         int chunkZ = coord.chunkZ();
         LostCityProfile profile = getProfile(coord, provider);
-        LostChunkCharacteristics characteristics = new LostChunkCharacteristics();
+        PlannedCharacteristics characteristics = new PlannedCharacteristics();
 
         WorldGenLevel world = provider.getWorld();
         characteristics.isCity = isCityRaw(coord, provider, profile);
@@ -416,7 +434,8 @@ public class BuildingInfo implements ILostChunkInfo {
         if (characteristics.multiPos.isSingle()) {
             characteristics.cityLevel = getCityLevel(coord, provider);
         } else {
-            characteristics.cityLevel = profile.MULTI_USE_CORNER ? getTopLeftCityLevel(characteristics, coord, provider) : getAverageCityLevel(characteristics, coord, provider);
+            MultiPos mp = characteristics.multiPos;
+            characteristics.cityLevel = multiCityLevel(coord.offset(-mp.x(), -mp.z()), mp.w(), mp.h(), provider, profile);
         }
         Random rand = getBuildingRandom(chunkX, chunkZ, provider.getSeed());
         // 特殊园区先于道路与建筑抽签确定，只有贯通主路需要查询完整的路口布局。
@@ -459,31 +478,17 @@ public class BuildingInfo implements ILostChunkInfo {
         }
         characteristics.cityStyle = cityStyle;
 
-        if (characteristics.multiPos.isMulti() && !characteristics.multiPos.isTopLeft()) {
-            LostChunkCharacteristics topleft = getTopLeftCityInfo(characteristics, coord, provider);
-//                characteristics.multiBuilding = topleft.multiBuilding;
-            if (characteristics.multiBuilding != null) {
-                String b = characteristics.multiBuilding.getBuilding(characteristics.multiPos.x(), characteristics.multiPos.z());
-                characteristics.buildingType = AssetRegistries.BUILDINGS.getOrThrow(world, b);
-            } else {
-                // @todo is this even possible?
-                characteristics.buildingType = topleft.buildingType;
-                if (characteristics.buildingType == null) {
-                    throw new RuntimeException("Topleft building type is not set!");
-                }
-            }
+        if (characteristics.multiPos.isMulti()) {
+            // 多区块规划已包含整栋视图，含世界西北角在内的每块都按同一映射取子楼。
+            String b = characteristics.multiBuilding.getBuilding(characteristics.multiPos.x(), characteristics.multiPos.z());
+            characteristics.buildingType = AssetRegistries.BUILDINGS.getOrThrow(world, b);
         } else {
             PredefinedBuilding predefinedBuilding = City.getPredefinedBuildingAtTopLeft(world, coord);
-            if (characteristics.multiPos.isTopLeft()) {
-//                    String name = cityStyle.getRandomMultiBuilding(rand);
-//                    if (predefinedBuilding != null) {
-//                        name = predefinedBuilding.building();
-//                    }
-//                    characteristics.multiBuilding = AssetRegistries.MULTI_BUILDINGS.get(world, name);
-                String b = characteristics.multiBuilding.getBuilding(0, 0);
-                characteristics.buildingType = AssetRegistries.BUILDINGS.getOrThrow(world, b);
+            if (predefinedBuilding == null && characteristics.couldHaveBuilding
+                    && provider.getStreetGenerationMode().isPlanned() && cityStyle.getSingleBuildingPool() != null) {
+                // 只对参与自然生成的单栋做查询，预设建筑和多区块拼接保持模板坐标。
+                selectSingleBuilding(characteristics, cityStyle.getSingleBuildingPool(), coord, provider, rand);
             } else {
-//                    characteristics.multiBuilding = null;
                 String name = cityStyle.getRandomBuilding(rand, coord);
                 if (predefinedBuilding != null) {
                     name = predefinedBuilding.building();
@@ -495,9 +500,15 @@ public class BuildingInfo implements ILostChunkInfo {
             }
         }
 
+        ILostCityBuilding selected = characteristics.buildingType;
         LostCityEvent.CharacteristicsEvent event = new LostCityEvent.CharacteristicsEvent(world, LostCities.lostCitiesImp,
                 chunkX, chunkZ, characteristics);
         MinecraftForge.EVENT_BUS.post(event);
+        // 事件替换的模板不继承原候选朝向和拒绝标记。
+        if (selected != characteristics.buildingType || (characteristics.placement != null
+                && characteristics.placement.rejected() && characteristics.couldHaveBuilding)) {
+            characteristics.placement = null;
+        }
         // Structure avoidance used to run after the complete BuildingInfo (and therefore after
         // this event) had been created. Keep it authoritative while moving the decision earlier.
         if (avoidCity) {
@@ -509,6 +520,32 @@ public class BuildingInfo implements ILostChunkInfo {
         // of the active WorldGenRegion that has structure references. Do not let such a provisional
         // city decision become the permanent cached result for that chunk.
         return new Staged<>(characteristics, structureAvoidance.isKnown());
+    }
+
+    /** 共享四邻域结果完成筛选和定向。没有有效权重时让地块走既有空地逻辑。 */
+    private static void selectSingleBuilding(PlannedCharacteristics plan, SingleBuildingPool pool,
+                                             ChunkCoord coord, IDimensionInfo provider, Random random) {
+        StreetFrontage frontage = StreetFrontage.inspect(coord, provider, plan.cityLevel);
+        var choice = pool.choose(random, coord, frontage);
+        if (choice == null) {
+            // 即便是空地，LC 仍读取楼层和调色板。只保留元数据，不生成建筑或影响邻楼。
+            plan.couldHaveBuilding = false;
+            plan.placement = new SinglePlacement(null, frontage.strongest(), Transform.ROTATE_NONE);
+            plan.buildingType = AssetRegistries.BUILDINGS.getOrThrow(provider.getWorld(), pool.placeholder());
+            return;
+        }
+        plan.buildingType = AssetRegistries.BUILDINGS.getOrThrow(provider.getWorld(), choice.selector().value());
+        if (choice.rule().street() != BuildingPlacement.Street.NONE) {
+            plan.placement = new SinglePlacement(choice.rule(), frontage.strongest(),
+                    frontage.rotation(choice.rule(), provider.getSeed(), coord.chunkX(), coord.chunkZ()));
+        }
+    }
+
+    /** 被临街筛选拒绝的占位模板不享有独栋退让，其余保留原有判定。 */
+    private static float prefersLonely(ChunkCoord coord, IDimensionInfo provider) {
+        LostChunkCharacteristics neighbor = getChunkCharacteristics(coord, provider);
+        if (neighbor instanceof PlannedCharacteristics plan && plan.placement != null && plan.placement.rejected()) return 0;
+        return neighbor.buildingType.getPrefersLonely();
     }
 
     /**
@@ -675,9 +712,7 @@ public class BuildingInfo implements ILostChunkInfo {
         return EffectiveStreetResolver.resolve(rawStreet.roadType(), true, connectedCityNeighbor, overridden);
     }
 
-    /**
-     * Initialize the chunk characteristics with the multi building information
-     */
+    /** 预设建筑直接读取母版，自然生成沿用选址时的实际占地和朝向。 */
     private static void initMultiBuildingSection(LostChunkCharacteristics characteristics, ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
         // If a chunk is occupied according to City then there is a predefined building or street here.
         // Try to look for it
@@ -704,47 +739,29 @@ public class BuildingInfo implements ILostChunkInfo {
             return;
         }
 
-        MultiBuilding building = AssetRegistries.MULTI_BUILDINGS.getOrThrow(provider.getWorld(), multiBuilding.name());
+        ILostCityMultiBuilding building = multiBuilding.building();
         characteristics.multiPos = new MultiPos(multiBuilding.offsetX(), multiBuilding.offsetZ(), building.getDimX(), building.getDimZ());
         characteristics.multiBuilding = building;
     }
 
-    private BuildingInfo calculateTopLeft() {
-        if (multiBuildingPos.isTopLeft()) {
-            return this;
-        }
-        ChunkCoord key = coord.offset(-multiBuildingPos.x(), -multiBuildingPos.z());
-        return getBuildingInfo(key, provider);
+    /** 所有子块只依赖母版 (0,0)，主块本身不查询邻居。地形高度仍按世界占地计算。 */
+    private BuildingInfo multiRoot() {
+        if (multiBuildingPos.isSingle()) return this;
+        int dx = (multiLayout == null ? 0 : multiLayout.originX()) - multiBuildingPos.x();
+        int dz = (multiLayout == null ? 0 : multiLayout.originZ()) - multiBuildingPos.z();
+        return dx == 0 && dz == 0 ? this : getBuildingInfo(coord.offset(dx, dz), provider);
     }
 
-    private static int getAverageCityLevel(LostChunkCharacteristics thisone, ChunkCoord coord, IDimensionInfo provider) {
+    /** 临街预览和实际生成使用同一地坪，按物理占地的西北角或矩形平均值计算。 */
+    static int multiCityLevel(ChunkCoord origin, int width, int depth, IDimensionInfo provider, LostCityProfile profile) {
+        if (profile.MULTI_USE_CORNER) return getCityLevel(origin, provider);
         int level = 0;
-        MultiPos mp = thisone.multiPos;
-        int topX = coord.chunkX() - mp.x();
-        int topZ = coord.chunkZ() - mp.z();
-        for (int x = 0; x < mp.w(); x++) {
-            for (int z = 0; z < mp.h(); z++) {
-                ChunkCoord key = new ChunkCoord(provider.dimension(), topX + x, topZ + z);
-                level += getCityLevel(key, provider);
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                level += getCityLevel(origin.offset(x, z), provider);
             }
         }
-        return level / (mp.w() * mp.h());
-    }
-
-    private static int getTopLeftCityLevel(LostChunkCharacteristics thisone, ChunkCoord coord, IDimensionInfo provider) {
-        MultiPos mp = thisone.multiPos;
-        int topX = coord.chunkX() - mp.x();
-        int topZ = coord.chunkZ() - mp.z();
-        ChunkCoord key = new ChunkCoord(provider.dimension(), topX, topZ);
-        return getCityLevel(key, provider);
-    }
-
-    private static LostChunkCharacteristics getTopLeftCityInfo(LostChunkCharacteristics thisone, ChunkCoord coord, IDimensionInfo provider) {
-        if (thisone.multiPos.isTopLeft()) {
-            return thisone;
-        }
-        ChunkCoord key = coord.offset(-thisone.multiPos.x(), -thisone.multiPos.z());
-        return getChunkCharacteristics(key, provider);
+        return level / (width * depth);
     }
 
     public static boolean hasHighway(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
@@ -812,8 +829,28 @@ public class BuildingInfo implements ILostChunkInfo {
         }
     }
 
-    // Only used for editing!
+    /** 返回已缓存的选址结果，调试命令无需重新查询邻居。 */
+    @Nullable
+    public SinglePlacement getSinglePlacement() {
+        return singlePlacement;
+    }
+
+    /** 返回自然生成的整栋朝向，含固定方向的临街楼和抽到零度的组合楼。 */
+    @Nullable
+    public MultiBuilding.Layout getMultiLayout() {
+        return multiLayout;
+    }
+
+    /** 返回自然生成选定的整栋旋转。未托管的模板按原方向铺设。 */
+    public Transform getBuildingRotation() {
+        if (multiLayout != null) return multiLayout.rotation();
+        return singlePlacement == null ? Transform.ROTATE_NONE : singlePlacement.rotation();
+    }
+
+    /** 仅供编辑器指定模板，清除原有的自动旋转。 */
     public void setBuildingType(Building building, int cellars, int floors, int groundLevel) {
+        singlePlacement = null;
+        multiLayout = null;
         buildingType = building;
         hasBuilding = true;
         this.floors = floors;
@@ -870,6 +907,7 @@ public class BuildingInfo implements ILostChunkInfo {
         }
     }
 
+    /** 先解析整栋共享的高度和调色板，再按当前子楼条件选取每层部件。 */
     private BuildingInfo(ChunkCoord key, IDimensionInfo provider) {
         this.provider = provider;
         this.coord = key;
@@ -886,6 +924,7 @@ public class BuildingInfo implements ILostChunkInfo {
         buildingType = characteristics.buildingType;
         multiBuilding = characteristics.multiBuilding;
         multiBuildingPos = characteristics.multiPos;
+        multiLayout = multiBuilding instanceof MultiBuilding.Layout layout ? layout : null;
         rawPlannedRoadType = characteristics.rawPlannedRoadType;
         predefinedStreet = City.getPredefinedStreet(provider, key) != null;
 
@@ -893,13 +932,13 @@ public class BuildingInfo implements ILostChunkInfo {
 
         boolean b = characteristics.couldHaveBuilding;
         if (b && multiBuildingPos.isSingle()) {
-            if (rand.nextFloat() < getChunkCharacteristics(coord.west(), provider).buildingType.getPrefersLonely()) {
+            if (rand.nextFloat() < prefersLonely(coord.west(), provider)) {
                 b = false;
-            } else if (rand.nextFloat() < getChunkCharacteristics(coord.east(), provider).buildingType.getPrefersLonely()) {
+            } else if (rand.nextFloat() < prefersLonely(coord.east(), provider)) {
                 b = false;
-            } else if (rand.nextFloat() < getChunkCharacteristics(coord.north(), provider).buildingType.getPrefersLonely()) {
+            } else if (rand.nextFloat() < prefersLonely(coord.north(), provider)) {
                 b = false;
-            } else if (rand.nextFloat() < getChunkCharacteristics(coord.south(), provider).buildingType.getPrefersLonely()) {
+            } else if (rand.nextFloat() < prefersLonely(coord.south(), provider)) {
                 b = false;
             }
         }
@@ -932,6 +971,12 @@ public class BuildingInfo implements ILostChunkInfo {
         }
 
         isCity = c;
+        if (isCity && multiBuildingPos.isSingle() && characteristics instanceof PlannedCharacteristics plan
+                && plan.placement != null && (b || plan.placement.rejected())) {
+            singlePlacement = plan.placement;
+            // 球形世界中心强制建楼时也不能把落选的元数据占位模板放回地面。
+            if (singlePlacement.rejected()) b = false;
+        }
         hasBuilding = b;
         // Special sphere-center settings are resolved after characteristics, so
         // they get the final say over an otherwise effective automatic road.
@@ -957,25 +1002,26 @@ public class BuildingInfo implements ILostChunkInfo {
         effectiveCitySettings = EffectiveCitySettings.resolve(profile, cs);
         EffectiveCitySettings citySettings = effectiveCitySettings;
 
-        // In a multi building we copy all information from the top-left chunk
-        if (multiBuildingPos.isMulti() && !multiBuildingPos.isTopLeft()) {
-            BuildingInfo topleft = calculateTopLeft();
-            highwayXLevel = topleft.highwayXLevel;
-            highwayZLevel = topleft.highwayZLevel;
-            streetType = topleft.streetType;
-            fountainType = topleft.fountainType;
-            parkType = topleft.parkType;
-            floors = topleft.floors;
-            cellars = topleft.cellars;
-            doorBlock = topleft.doorBlock;
-            bridgeType = topleft.bridgeType;
-            largeBridgeType = topleft.largeBridgeType;
-            stairType = topleft.stairType;
-            stairPriority = topleft.stairPriority;
-            palette = topleft.palette;
-            compiledPalette = topleft.getCompiledPalette();
-            noLoot = topleft.noLoot;
-            ruinHeight = topleft.ruinHeight;
+        BuildingInfo root = multiRoot();
+        if (root != this) {
+            // 统一实际地坪，即便旋转后占地边缘使用不同的地面基准。
+            if (multiLayout != null) groundLevel = root.getCityGroundLevel() - cityLevel * FLOORHEIGHT;
+            highwayXLevel = root.highwayXLevel;
+            highwayZLevel = root.highwayZLevel;
+            streetType = root.streetType;
+            fountainType = root.fountainType;
+            parkType = root.parkType;
+            floors = root.floors;
+            cellars = root.cellars;
+            doorBlock = root.doorBlock;
+            bridgeType = root.bridgeType;
+            largeBridgeType = root.largeBridgeType;
+            stairType = root.stairType;
+            stairPriority = root.stairPriority;
+            palette = root.palette;
+            compiledPalette = root.getCompiledPalette();
+            noLoot = root.noLoot;
+            ruinHeight = root.ruinHeight;
         } else {
             PredefinedBuilding predefinedBuilding = City.getPredefinedBuildingAtTopLeft(provider.getWorld(), key);
             HighwayInfo highwayInfo = Highway.getHighwayInfo(key, provider, profile);
@@ -1073,6 +1119,11 @@ public class BuildingInfo implements ILostChunkInfo {
             if (fb > maxcellars) {
                 fb = maxcellars;
             }
+            // 在分享层数、分配楼层数组之前裁掉越过世界下界的地下室，避免生成先后改变结果。
+            if (multiLayout != null) {
+                int available = getCityGroundLevel() - provider.getWorld().getMinBuildHeight() - 3;
+                fb = Math.min(fb, Math.max(0, available / FLOORHEIGHT));
+            }
             cellars = fb;
 
             doorBlock = getRandomDoor(rand);
@@ -1119,6 +1170,10 @@ public class BuildingInfo implements ILostChunkInfo {
         connectionAtZ = new boolean[floors + cellars + 1];
         String belowPart = "<none>";
         Building building = (Building) getBuilding();
+        // 仅启用整栋旋转的子块复用一个局部随机源。同层使用相同种子，条件筛选仍由各自的子楼决定。
+        Random parts = multiLayout == null ? rand : new Random(0L);
+        long variantSeed = multiLayout == null ? 0L : provider.getSeed() ^ (long) root.coord.chunkX() * 341873128712L
+                ^ (long) root.coord.chunkZ() * 132897987541L;
         for (int i = 0; i <= floors + cellars; i++) {
             ConditionContext conditionContext = new ConditionContext(cityLevel + i - cellars, i - cellars, cellars, floors, "<none>", belowPart, building.getName(), coord) {
                 @Override
@@ -1137,7 +1192,9 @@ public class BuildingInfo implements ILostChunkInfo {
                     return biome.unwrap().map(ResourceKey::location, b -> provider.getWorld().registryAccess().registry(Registries.BIOME).orElseThrow().getKey(b));
                 }
             };
-            String randomPart = building.getRandomPart(rand, conditionContext);
+            long layerSeed = variantSeed + (i - cellars) * 0x9e3779b97f4a7c15L;
+            if (multiLayout != null) parts.setSeed(layerSeed);
+            String randomPart = building.getRandomPart(parts, conditionContext);
             if (randomPart == null) {
                 throw new RuntimeException("Misconfiguration! No part condition matches for building " + building.getId()
                         + " at " + coord + ", floor=" + (i - cellars) + ", floors=" + floors
@@ -1165,7 +1222,9 @@ public class BuildingInfo implements ILostChunkInfo {
                     return biome.unwrap().map(ResourceKey::location, b -> provider.getWorld().registryAccess().registry(Registries.BIOME).orElseThrow().getKey(b));
                 }
             };
-            randomPart = building.getRandomPart2(rand, conditionContext2);
+            // 附加部件的有无和候选数量不能影响下一层或主部件的抽取。
+            if (multiLayout != null) parts.setSeed(layerSeed ^ 0x504152545332L);
+            randomPart = building.getRandomPart2(parts, conditionContext2);
             floorTypes2[i] = AssetRegistries.PARTS.get(provider.getWorld(), randomPart);    // null is legal
             connectionAtX[i] = isCity(coord.west(), provider) && (rand.nextFloat() < profile.BUILDING_DOORWAYCHANCE);
             connectionAtZ[i] = isCity(coord.north(), provider) && (rand.nextFloat() < profile.BUILDING_DOORWAYCHANCE);
@@ -1197,7 +1256,8 @@ public class BuildingInfo implements ILostChunkInfo {
             railDungeon = null;
         }
 
-        if (rand.nextFloat() < citySettings.frontChance()) {
+        // 模板自带临街立面，随机门廊会遮住主入口。保持原概率抽签顺序。
+        if (rand.nextFloat() < citySettings.frontChance() && singlePlacement == null && multiLayout == null) {
             frontType = AssetRegistries.PARTS.getOrWarn(provider.getWorld(), getCityStyle().getRandomFront(rand, this.coord));
         } else {
             frontType = null;
@@ -1936,12 +1996,22 @@ public class BuildingInfo implements ILostChunkInfo {
     }
 
 
-    // This checks if there can be a connection at minX
+    /** 内部接缝由模板负责。对旧楼保留既有的边界判定。 */
+    private boolean skipWestDoor() {
+        return multiLayout == null ? multiBuildingPos.isRightSide() : multiBuildingPos.x() > 0;
+    }
+
+    /** 同一栋楼内部不允许在北侧额外开门。 */
+    private boolean skipNorthDoor() {
+        return multiLayout == null ? multiBuildingPos.isBottomSide() : multiBuildingPos.z() > 0;
+    }
+
+    /** 检查西侧能否与相邻楼层连通。 */
     public boolean hasConnectionAtX(int level) {
         if (!isCity) {
             return false;
         }
-        if (multiBuildingPos.isRightSide()) {
+        if (skipWestDoor()) {
             return false;
         }
         if (level < 0 || level >= connectionAtX.length) {
@@ -1956,12 +2026,12 @@ public class BuildingInfo implements ILostChunkInfo {
         return connectionAtX[level];
     }
 
-    // This checks if there can be a connection at minX
+    /** 检查西侧能否连接街道。 */
     public boolean hasConnectionAtXFromStreet(int level) {
         if (!isCity) {
             return false;
         }
-        if (multiBuildingPos.isRightSide()) {
+        if (skipWestDoor()) {
             return false;
         }
         if (level < 0 || level >= connectionAtX.length) {
@@ -1973,12 +2043,12 @@ public class BuildingInfo implements ILostChunkInfo {
         return connectionAtX[level];
     }
 
-    // This checks if there can be a connection at minZ
+    /** 检查北侧能否与相邻楼层连通。 */
     public boolean hasConnectionAtZ(int level) {
         if (!isCity) {
             return false;
         }
-        if (multiBuildingPos.isBottomSide()) {
+        if (skipNorthDoor()) {
             return false;
         }
         if (level < 0 || level >= connectionAtZ.length) {
@@ -1993,12 +2063,12 @@ public class BuildingInfo implements ILostChunkInfo {
         return connectionAtZ[level];
     }
 
-    // This checks if there can be a connection at minZ
+    /** 检查北侧能否连接街道。 */
     public boolean hasConnectionAtZFromStreet(int level) {
         if (!isCity) {
             return false;
         }
-        if (multiBuildingPos.isBottomSide()) {
+        if (skipNorthDoor()) {
             return false;
         }
         if (level < 0 || level >= connectionAtZ.length) {

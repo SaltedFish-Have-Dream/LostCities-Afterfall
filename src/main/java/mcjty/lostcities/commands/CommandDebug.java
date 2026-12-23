@@ -27,6 +27,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.WorldGenLevel;
 
 public class CommandDebug implements Command<CommandSourceStack> {
@@ -40,6 +41,7 @@ public class CommandDebug implements Command<CommandSourceStack> {
     }
 
 
+    /** 输出当前位置的规划结果、朝向和多区块拼装位置，不重新抽签。 */
     @SuppressWarnings("UseOfSystemOutOrSystemErr")
     @Override
     public int run(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
@@ -95,6 +97,45 @@ public class CommandDebug implements Command<CommandSourceStack> {
                     : info.isHierarchicalOpen() ? (info.parkType == null ? "OPEN_LOT" : "PARK")
                     : "LEGACY_STREET_OR_PARK";
             System.out.println("finalCityContent = " + finalContent);
+            var layout = info.getMultiLayout();
+            if (layout != null && info.hasBuilding) {
+                var pos = info.multiBuildingPos;
+                String message = "多区块 " + layout.getName() + " · " + layout.rotation()
+                        + " · 占地 " + pos.w() + "×" + pos.h() + " · 位置 (" + pos.x() + "," + pos.z()
+                        + ") → 母版 (" + layout.sourceX(pos.x(), pos.z()) + "," + layout.sourceZ(pos.x(), pos.z())
+                        + ") · 地坪 Y=" + info.getCityGroundLevel() + " · 地上 " + info.getNumFloors() + " · 地下 " + info.cellars;
+                if (layout.frontage() != null) {
+                    var rule = layout.template().placement();
+                    var door = rule.entrance();
+                    // 将指定入口换成世界区块坐标，便于从同栋任意位置寻找主入口。
+                    String entry = door == null ? "整条正面" : "入口区块 ("
+                            + (coord.chunkX() - pos.x() + layout.worldX(door.x(), door.z())) + ","
+                            + (coord.chunkZ() - pos.z() + layout.worldZ(door.x(), door.z())) + ")";
+                    message += "\n" + rule.street() + " ≥ " + rule.minRoadType() + " · " + entry
+                            + " · " + rule.front() + " → " + layout.facing() + " · "
+                            + (layout.frontage() == PlannedRoadType.NONE ? "未匹配，保留原址" : "临街 " + layout.frontage());
+                }
+                System.out.println(message);
+                context.getSource().sendSystemMessage(Component.literal(message));
+            }
+            var placement = info.getSinglePlacement();
+            if (placement != null) {
+                var rule = placement.rule();
+                String message;
+                if (rule == null) {
+                    message = "单栋候选无有效权重，保留空地 · 邻路 " + placement.strongest();
+                } else {
+                    Direction front = Direction.valueOf(rule.front().name());
+                    Direction facing = placement.rotation().getMcRotation().rotate(front);
+                    // 只显示选址时记录的道路，无需重新访问相邻区块。
+                    String reason = placement.strongest().compareTo(rule.minRoadType()) < 0 ? "无合格道路，随机定向" : "朝向道路";
+                    message = "单栋 " + info.buildingType.getName() + " · " + rule.street() + " ≥ " + rule.minRoadType()
+                            + " · 邻路 " + placement.strongest() + " · " + front + " → " + facing
+                            + " · " + placement.rotation() + " · " + reason;
+                }
+                System.out.println(message);
+                context.getSource().sendSystemMessage(Component.literal(message));
+            }
             // 只输出当前区块的归属，不向普通玩家泄露世界种子。
             DistrictPlanner planner = DistrictPlanner.get(dimInfo, info.profile);
             if (planner != null) {

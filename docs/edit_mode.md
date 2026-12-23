@@ -2,6 +2,13 @@
 
 Enable **Edit mode** in the Lost Cities customization screen when creating the world. The editing commands need chunks generated with update tracking. Older chunks may still have `/lostcities listparts` information. The editing commands require a chunk that has a recorded generation snapshot.
 
+For [automatically oriented buildings](afterfall_building_placement.md), non-zero turns use `FURNISHED_BUILDING` from V1.1 on. V1.0 snapshots retain their native-only `ROTATED_BUILDING` behavior. Preview and export follow the recorded mode and hard-air rules. Export restores block states to their original template orientation. From `afterfall.17` onward, preview and export leave custom block entity fields in their supplied orientation. Keep a backup before opening new edit-mode chunks with an older mod.
+
+From `afterfall.18`, a rotated multi-building records each section's original part with the same turn.
+Use `/lostcities debug` to locate the template tile before editing. The building palette follows template
+(0,0) even when that tile has moved to another corner. Update each edited chunk separately and check
+the neighboring seams after preview. Keep the original `buildings[x][z]` order in the data pack.
+
 1. Change blocks or their block-entity data inside one or more generated parts in a loaded chunk. For example, place and configure a SignTastic sign, edit the text on an existing sign, or fill a furnace.
 2. Stand in the chunk and run `/lostcities update` with operator permission. The command uses the execution position, so `/execute positioned <x> <y> <z> run lostcities update` also works. The height of the execution position does not limit the scan.
 3. Run `/lostcities refreshworld` to preview the current files in all loaded edit-mode chunks across dimensions. Explore or load other chunks and run the command again to preview those copies too.

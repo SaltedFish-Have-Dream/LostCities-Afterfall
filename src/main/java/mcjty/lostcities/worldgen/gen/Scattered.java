@@ -51,6 +51,7 @@ public class Scattered {
         return Highway.hasHighway(info.coord, feature.provider, feature.profile);
     }
 
+    /** 复用散布规划的朝向，从同一拼装视图获取对应的子楼。 */
     public static void generateScattered(LostCityTerrainFeature feature, BuildingInfo info, ScatteredSettings scatteredSettings) {
         int chunkX = info.coord.chunkX();
         int chunkZ = info.coord.chunkZ();
@@ -74,8 +75,7 @@ public class Scattered {
         } else {
             int relx = chunkX - plan.tlChunkX();
             int relz = chunkZ - plan.tlChunkZ();
-            MultiBuildingCoordinate original = toOriginalCoordinate(relx, relz, plan.multiBuilding(), plan.transform());
-            String buildingName = plan.multiBuilding().getBuilding(original.x(), original.z());
+            String buildingName = plan.multiBuilding().getBuilding(relx, relz);
             building = AssetRegistries.BUILDINGS.getOrThrow(provider.getWorld(), buildingName);
         }
         generateScatteredBuilding(feature, info, building, scatteredRandom, plan.lowestLevel(),
@@ -119,6 +119,7 @@ public class Scattered {
         };
     }
 
+    /** 散布建筑仍由原有地形和高速选址决定方向，只共享矩形坐标换算。 */
     private static ScatteredPlan calculatePlan(LostCityTerrainFeature feature, ScatteredSettings scatteredSettings, int ax, int az) {
         IDimensionInfo provider = feature.provider;
         int areaSize = scatteredSettings.getAreasize();
@@ -207,7 +208,7 @@ public class Scattered {
         return new ScatteredPlan(true, randomSeed, selection.randomBound(), positionXBound, positionZBound,
                 highwayCandidateCount, placement.width(), placement.depth(), placement.tlChunkX(), placement.tlChunkZ(),
                 lowestLevel, placement.highwayHeight(), placement.transform(), singleBuildingCount, singleBuildingName,
-                scattered, multiBuilding);
+                scattered, multiBuilding == null ? null : new MultiBuilding.Layout(multiBuilding, placement.transform()));
     }
 
     private static List<PlacementCandidate> findHighwayPlacements(LostCityTerrainFeature feature,
@@ -318,18 +319,6 @@ public class Scattered {
             case ROTATE_90 -> Direction.EAST;
             case ROTATE_180 -> Direction.SOUTH;
             case ROTATE_270 -> Direction.WEST;
-            default -> throw new IllegalArgumentException("Scattered buildings only support rotations");
-        };
-    }
-
-    private static MultiBuildingCoordinate toOriginalCoordinate(int x, int z, MultiBuilding multiBuilding,
-                                                                Transform transform) {
-        return switch (transform) {
-            case ROTATE_NONE -> new MultiBuildingCoordinate(x, z);
-            case ROTATE_90 -> new MultiBuildingCoordinate(z, multiBuilding.getDimZ() - 1 - x);
-            case ROTATE_180 -> new MultiBuildingCoordinate(multiBuilding.getDimX() - 1 - x,
-                    multiBuilding.getDimZ() - 1 - z);
-            case ROTATE_270 -> new MultiBuildingCoordinate(multiBuilding.getDimX() - 1 - z, x);
             default -> throw new IllegalArgumentException("Scattered buildings only support rotations");
         };
     }
@@ -516,15 +505,13 @@ public class Scattered {
                                       @Nullable Integer highwayHeight, TerrainStats terrain) {
     }
 
-    private record MultiBuildingCoordinate(int x, int z) {
-    }
-
+    /** 多区块散布计划直接持有定向视图，无需在每个区块分配坐标对象。 */
     private record ScatteredPlan(boolean valid, long randomSeed, int selectionBound,
                                  int positionXBound, int positionZBound, int highwayCandidateCount,
                                  int width, int depth, int tlChunkX, int tlChunkZ, int lowestLevel,
                                  @Nullable Integer connectedHighwayHeight, Transform transform,
                                  int singleBuildingCount, @Nullable String singleBuildingName,
-                                 @Nullable ScatteredBuilding scattered, @Nullable MultiBuilding multiBuilding) {
+                                 @Nullable ScatteredBuilding scattered, @Nullable MultiBuilding.Layout multiBuilding) {
 
         private static final ScatteredPlan INVALID = new ScatteredPlan(false, 0L, 0,
                 0, 0, 0, 0, 0, 0, 0, 0, null, Transform.ROTATE_NONE,

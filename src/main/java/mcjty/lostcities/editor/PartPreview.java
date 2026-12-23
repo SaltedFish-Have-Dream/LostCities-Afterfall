@@ -55,6 +55,7 @@ public final class PartPreview {
                              CompiledPalette originalPalette, CompiledPalette updatedPalette,
                              Map<ChunkPartData.Material, ChunkPartData.Material> entityMaterials) {
 
+        /** 按生成时的方向和硬空气规则计算编辑预览。 */
         private ChunkPartData.Material material(int index, BlockPos pos, ChunkPartData.Material baseline, Random random) {
             char before = PartUpdater.sourceSymbol(original, index);
             char after = PartUpdater.sourceSymbol(updated, index);
@@ -73,7 +74,7 @@ public final class PartPreview {
             }
             state = PartUpdater.transform(feature, placement, state);
             if (state.is(Blocks.STRUCTURE_VOID)) {
-                if (placement.mode() != ChunkPartData.Mode.HARD_AIR_PART && placement.mode() != ChunkPartData.Mode.WATER_LEVEL_PART
+                if (!placement.usesHardAir() && placement.mode() != ChunkPartData.Mode.WATER_LEVEL_PART
                         && originalPalette.isFixedState(before, state)) {
                     return baseline;
                 }
@@ -99,10 +100,12 @@ public final class PartPreview {
             return materialWithData(state, payload);
         }
 
+        /** 根据实际方块状态和模板原始数据计算预览中的方块实体。 */
         private ChunkPartData.Material materialWithData(BlockState state, CompoundTag payload) {
             if (!state.hasBlockEntity()) {
                 return new ChunkPartData.Material(state, null);
             }
+            // 每次部件铺设有独立缓存，相同模板数据只需初始化一次。
             return entityMaterials.computeIfAbsent(new ChunkPartData.Material(state, payload),
                     key -> new ChunkPartData.Material(state, BlockEntityTemplate.expected(state, payload)));
         }
@@ -227,11 +230,14 @@ public final class PartPreview {
         return new Rendering(placement, info, feature, override.original(), override.updated(), updated, originalPalette, updatedPalette, new HashMap<>());
     }
 
+    /** 核对方块类型，并用原始模板数据还原方块实体基线。 */
     private static ChunkPartData.OriginalBlockEntity authoredBlockEntities(ServerLevel level, IDimensionInfo dimension,
                                                                          Registry<BuildingPartRE> registry) {
         Map<ChunkPartData.Placement, AuthoredPart> originals = new HashMap<>();
         LostCityTerrainFeature feature = dimension.getFeature();
+        // 逐格查询模板，缓存同一次铺设的调色板。
         return (placement, source, state) -> {
+            // 丢失或尺寸变更的部件无法提供可靠的初始数据。
             AuthoredPart authored = originals.computeIfAbsent(placement, key -> {
                 ResourceLocation id = DataTools.fromName(key.partName());
                 BuildingPartRE part = registry.get(id);
@@ -251,6 +257,7 @@ public final class PartPreview {
             }
             char symbol = PartUpdater.sourceSymbol(authored.part(), source);
             Palette.Info entry = authored.palette().getInfo(symbol);
+            // 仅接受当前方块类型仍与旋转后候选匹配的模板。
             if (BlockEntityTemplate.hasGenerationHook(entry) || authored.palette().getAll(symbol).stream()
                     .noneMatch(candidate -> PartUpdater.transform(feature, placement, candidate).getBlock() == state.getBlock())) {
                 return null;

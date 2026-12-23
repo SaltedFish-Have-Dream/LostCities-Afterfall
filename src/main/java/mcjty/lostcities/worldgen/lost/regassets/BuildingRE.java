@@ -2,6 +2,7 @@ package mcjty.lostcities.worldgen.lost.regassets;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import mcjty.lostcities.worldgen.lost.regassets.data.BuildingPlacement;
 import mcjty.lostcities.worldgen.lost.regassets.data.PartRef;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
@@ -11,6 +12,7 @@ import java.util.Optional;
 
 public class BuildingRE implements IAsset<BuildingRE> {
 
+    // 按构造器顺序读写建筑属性，旧数据未声明临街规则时保持原样。
     public static final Codec<BuildingRE> CODEC = RecordCodecBuilder.create(instance ->
             instance.group(
                     Codec.STRING.optionalFieldOf("refpalette").forGetter(l -> Optional.ofNullable(l.refPaletteName)),
@@ -26,7 +28,8 @@ public class BuildingRE implements IAsset<BuildingRE> {
                     Codec.BOOL.optionalFieldOf("overrideFloors").forGetter(l -> Optional.ofNullable(l.getOverrideFloors())),
                     Codec.FLOAT.optionalFieldOf("preferslonely").forGetter(l -> l.prefersLonely == 0 ? Optional.<Float>empty() : Optional.of(l.prefersLonely)),
                     Codec.list(PartRef.CODEC).fieldOf("parts").forGetter(l -> l.parts),
-                    Codec.list(PartRef.CODEC).optionalFieldOf("parts2").forGetter(l -> Optional.ofNullable(l.parts2))
+                    Codec.list(PartRef.CODEC).optionalFieldOf("parts2").forGetter(l -> Optional.ofNullable(l.parts2)),
+                    BuildingPlacement.FIELD.forGetter(BuildingRE::getPlacement)
             ).apply(instance, BuildingRE::new));
 
 
@@ -48,11 +51,14 @@ public class BuildingRE implements IAsset<BuildingRE> {
 
     private final List<PartRef> parts;
     private final List<PartRef> parts2;
+    private final BuildingPlacement placement;
 
+    /** 装载模板元数据，临街规则只用于普通单栋选址。 */
     public BuildingRE(Optional<String> refpalette, Optional<PaletteRE> locpalette, String filler, Optional<String> rubble,
                       Optional<Integer> minCellars, Optional<Integer> minFloors, Optional<Integer> maxCellars, Optional<Integer> maxFloors,
                       Optional<Boolean> allowDoors, Optional<Boolean> allowFillers, Optional<Boolean> overrideFloors,
-                      Optional<Float> prefersLonely, List<PartRef> partRefs, Optional<List<PartRef>> partRefs2) {
+                      Optional<Float> prefersLonely, List<PartRef> partRefs, Optional<List<PartRef>> partRefs2,
+                      BuildingPlacement placement) {
         this.refPaletteName = refpalette.map(String::intern).orElse(null);
         this.localPalette = locpalette.orElse(null);
         this.fillerBlock = filler.charAt(0);
@@ -67,6 +73,12 @@ public class BuildingRE implements IAsset<BuildingRE> {
         this.prefersLonely = prefersLonely.orElse(0.0f);
         this.parts = partRefs;
         this.parts2 = partRefs2.orElse(null);
+        this.placement = placement;
+    }
+
+    /** 返回数据包定义的不可变放置规则。 */
+    public BuildingPlacement getPlacement() {
+        return placement;
     }
 
     @Override
