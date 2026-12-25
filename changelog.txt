@@ -1,3 +1,6 @@
+1.20-7.5.13-afterfall.20:
+- Fixed sideways center and edge markings on north-south street bridges.
+
 1.20-7.5.13-afterfall.19:
 - Multi-building templates can prefer or require a street along their front or directly outside a chosen entrance tile. Inspect the result with /lostcities debug.
 

@@ -1,6 +1,6 @@
 # Lost Cities · AfterFall 新增功能使用说明
 
-适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.19`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。路网 V4.4.2、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
+适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.20`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。路网 V4.4.2、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
@@ -50,6 +50,10 @@
 - **正式源文件**位于独立资源工程 `AfterFall-City/`。`03-CityGeneration/` 管理配置和分区，`04-Roads/` 管理道路资源，`05-Buildings/<类别>/<编号>/` 放已验收的建筑资源。编辑对应模块里的 `config/` 或 `data/`。
 - **运行目录**使用实例的 `config/` 和 `kubejs/data/`。手改这里的内容可能在下次部署时被覆盖。
 - **测试覆盖**使用 `afterfall_test` 命名空间。即使 `districtProfile` 仍为 `afterfall:metro`，只要 `metro.json` 的 `styles` 指向 `afterfall_test:*`，普通城区就会使用测试风格。切回正式资源时同时核对风格引用和资源文件。
+
+### 桥面标线朝向
+
+从 afterfall.20 起，普通桥、廊桥和主干道桥沿东西向使用原模板，沿南北向交换 X、Z 坐标时同步交换 lostcities:rotatable 标签内方块的水平 facing（南与东互换，北与西互换）。新区块中检查双黄线和白边线是否顺桥连续。已生成的桥面保持原状。
 
 ## 城市与城区
 

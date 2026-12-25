@@ -2,7 +2,9 @@ package mcjty.lostcities.worldgen.gen;
 
 import mcjty.lostcities.api.ILostCities;
 import mcjty.lostcities.editor.ChunkPartData;
+import mcjty.lostcities.varia.Tools;
 import mcjty.lostcities.worldgen.ChunkDriver;
+import mcjty.lostcities.worldgen.LostTags;
 import mcjty.lostcities.worldgen.LostCityTerrainFeature;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
 import mcjty.lostcities.worldgen.lost.Orientation;
@@ -12,7 +14,9 @@ import mcjty.lostcities.worldgen.lost.cityassets.BuildingPart;
 import mcjty.lostcities.worldgen.lost.cityassets.CompiledPalette;
 import mcjty.lostcities.worldgen.lost.cityassets.Palette;
 import mcjty.lostcities.worldgen.street.PlannedRoadType;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.BlockState;
 
 public class Bridges {
@@ -55,6 +59,14 @@ public class Bridges {
                 while (l < bt.getSliceCount()) {
                     Character c = orientation == Orientation.X ? bt.getPaletteChar(x, l, z) : bt.getPaletteChar(z, l, x);
                     BlockState b = compiledPalette.get(c);
+                    // Z bridges transpose (x,z) to (z,x). Apply the same reflection to the facing vector.
+                    if (orientation == Orientation.Z && b.hasProperty(BlockStateProperties.HORIZONTAL_FACING)
+                            && Tools.hasTag(b.getBlock(), LostTags.ROTATABLE_TAG)) {
+                        Direction facing = b.getValue(BlockStateProperties.HORIZONTAL_FACING);
+                        Direction transposed = facing.getAxis() == Direction.Axis.Z
+                                ? facing.getCounterClockWise() : facing.getClockWise();
+                        b = b.setValue(BlockStateProperties.HORIZONTAL_FACING, transposed);
+                    }
                     Palette.Info inf = compiledPalette.getInfo(c);
                     if (inf != null) {
                         if (inf.isTorch()) {
