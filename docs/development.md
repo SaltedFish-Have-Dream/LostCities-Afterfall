@@ -112,6 +112,19 @@ settings for the saved dimension mode. Keep the shared profile default at
 four so older dimensions retain their layout. Bridge checks, connectivity
 repairs, sampling budgets and cache keys are unchanged.
 
+V4.5 records eligible rectangles in `BlockLayout.branchCells`. The raw field
+contains only higher-level roads in ordinary planning blocks. Keep the
+corner layout and recursive cuts on the same post-repair path. Run
+`TertiaryRoadPlanner` once after `StreetAccess.Work.build` has resolved any
+bridge rollback and before publishing the immutable plan. Use only raw
+geometry across a primary boundary. Never request a neighboring access plan,
+final building or multi-building from the branch planner. The bounded land
+budget is shared with repairs. Check levels and surface transport through
+`RoadLand.branchLevel` only for shortlisted routes. Keep using
+`connectedInterior` even at raw NONE sites for preview, frontage and
+`BLOCK_ALL`. See [V4.5 planning notes](afterfall_roads_v4.md) for the
+geometric fallback and same-seed results.
+
 `GlobalTodo` keeps a separate queue for each chunk, scoped to the level
 instance. With `forceSaplingGrowth` enabled, the server checks the sapling's
 chunk and its eight neighbors with `getChunkNow` before polling the queue.

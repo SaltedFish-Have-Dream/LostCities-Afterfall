@@ -12,11 +12,14 @@ final class StreetSubdivision {
     private final PrimaryRoutes routes;
     private final int west, north, east, south;
     private final boolean[] ports;
+    // 只在分割期间追加。旧模式和超预算回退传入 null，仍在叶子内直接选路。
+    private final List<BranchCell> branchCells;
     private final TreeSet<Integer> xs = new TreeSet<>();
     private final TreeSet<Integer> zs = new TreeSet<>();
 
-    /** 记录已建分隔线的接入口。标记表仅在布局计算期间存在，不读取实际区块。 */
-    StreetSubdivision(HierarchicalStreetPlanner planner, PrimaryRoutes routes, int west, int north, int east, int south) {
+    /** 记录分隔线接入口和可选的支路候选列表，均不读取实际区块。 */
+    StreetSubdivision(HierarchicalStreetPlanner planner, PrimaryRoutes routes, int west, int north, int east, int south,
+                      List<BranchCell> branchCells) {
         this.planner = planner;
         this.settings = planner.settings();
         this.routes = routes;
@@ -24,6 +27,7 @@ final class StreetSubdivision {
         this.north = north;
         this.east = east;
         this.south = south;
+        this.branchCells = branchCells;
         ports = new boolean[(east - west + 1) * (south - north + 1)];
     }
 
@@ -169,9 +173,17 @@ final class StreetSubdivision {
         return lost;
     }
 
-    /** 每个叶子只抽一次是否生成支路。命中后比较三个候选，沿用 V3 的长度和形状约束。 */
+    /** 每个叶子只抽一次。后置模式保留边界和种子，旧模式继续比较三条几何候选。 */
     private Branch chooseBranch(int x0, int z0, int x1, int z1, long seed) {
         if (unitDouble(mix64(seed ^ 0x4252414e4348L)) >= settings.tertiaryChance()) return null;
+        if (branchCells != null) {
+            // 上限低于下限时所有支路均关闭，包括单独配置长度的直穿和转弯。
+            if (settings.tertiaryMaxLength() >= settings.tertiaryMinLength()) {
+                branchCells.add(new BranchCell(x0, z0, x1, z1, seed));
+            }
+            // 只留下次干道骨架，等城市裁剪和次干道修复结束再利用真实接入点。
+            return null;
+        }
         Branch best = null;
         int lowest = Integer.MAX_VALUE;
         boolean connected = settings.throughMaxLength() > 0;

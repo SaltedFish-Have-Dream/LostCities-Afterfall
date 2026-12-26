@@ -14,6 +14,11 @@ public final class StreetAccess {
 
         /** 仅供入围的整跨查询。水面须可架桥，两端须为可通行的平地。 */
         boolean bridgeSite(int x, int z, boolean water);
+
+        /** 已确认可用的地块返回城市层级，占用路面时返回负数。无高差信息的离线图按平地处理。 */
+        default int branchLevel(int x, int z) {
+            return 0;
+        }
     }
 
     /** 一个街区至多一座次干道桥。坐标从西向东或从北向南，包含两端陆地。 */
@@ -32,9 +37,9 @@ public final class StreetAccess {
     }
 
     private static final byte GAP = -2;
-    private static final byte OUTSIDE = -1, EMPTY = 0, BRANCH = 1, SECONDARY = 2, PRIMARY = 3, PROPOSED = 4;
-    private static final int MAX_SIDE = 32;
-    private static final int MAX_ROADS = 160;
+    static final byte OUTSIDE = -1, EMPTY = 0, BRANCH = 1, SECONDARY = 2, PRIMARY = 3, PROPOSED = 4;
+    static final int MAX_SIDE = 32;
+    static final int MAX_ROADS = 160;
     private static final int MAX_STRIP_LENGTH = 8;
     private static final int CACHE_SIZE = 1024;
     private final AtomicReferenceArray<Plan> cache = new AtomicReferenceArray<>(CACHE_SIZE);
@@ -46,7 +51,12 @@ public final class StreetAccess {
     }
 
     /** 已发布的路面快照不再修改，空数组表示该街区超预算，沿用旧版裁剪。 */
-    record Plan(long key, int west, int north, int width, byte[] cells, Span span) {
+    record Plan(long key, int west, int north, int width, byte[] cells, Span span, TertiaryRoadPlanner.Summary branches) {
+        /** 仅执行调试命令时格式化本主路街区的支路筛选统计。 */
+        String branchDebug() {
+            return branches == null ? null : branches.toString();
+        }
+
         /** 只读取已由原规划器认领的内部地块。 */
         PlannedRoadType at(int x, int z) {
             if (cells.length == 0) return null;
@@ -71,18 +81,25 @@ public final class StreetAccess {
         if (plan == null || plan.key != key) {
             Work work = new Work(west, north, width, height, land, roads.settings().minBlockWidth());
             byte[] cells = work.build(roads, block);
-            plan = new Plan(key, west, north, width, cells, work.span());
+            // 桥位确认或撤回后只布置一次支路，失败的候选不能改变已经修好的次干道。
+            TertiaryRoadPlanner.Summary branches = null;
+            if (cells.length != 0 && block.naturalBranches()) {
+                branches = TertiaryRoadPlanner.plan(work, roads, block);
+            }
+            plan = new Plan(key, west, north, width, cells, work.span(), branches);
             cache.set(slot, plan);
         }
         return plan;
     }
 
     /** 单次构建独占的工作区。四条实际主路组成外圈，所有内街至少距数组边缘一格。 */
-    private static final class Work {
-        private final int west, north, width, minBlockWidth;
+    static final class Work {
+        final int west, north, width, minBlockWidth;
         private final Land land;
-        private final byte[] cells, sampled;
-        private final int[] steps, queue;
+        final byte[] cells;
+        private final byte[] sampled;
+        final int[] steps;
+        private final int[] queue;
         private final boolean[] linked;
         private int extra = 32;
         private int near = -1, far = -1;
@@ -162,7 +179,8 @@ public final class StreetAccess {
             }
             pruneStubs();
             if (settings.trimParallelEnds()) trimParallelEnds();
-            cleanBranches(settings.throughMaxLength());
+            // V4.5 的几何阶段没有预放支路，无需扫描和清理。
+            if (!settings.naturalBranches()) cleanBranches(settings.throughMaxLength());
             // V4.4 已逐段检查新增闭环，旧存档仍按原顺序裁掉单排窄环。
             if (minBlockWidth == 0 && settings.removeNarrowLoops()) removeNarrowLoops();
         }
@@ -382,12 +400,29 @@ public final class StreetAccess {
         }
 
         /** 裁剪和修复共用采样记录，每个街区最多补查 32 个空地。 */
-        private boolean free(int i) {
+        boolean free(int i) {
             if (sampled[i] == 0) {
                 if (extra == 0) return false;
                 extra--;
             }
             return available(i);
+        }
+
+        /** 支路和次干道补地共用预算，未确认用地不能推断为平地。 */
+        int branchLevel(int i) {
+            return free(i) ? land.branchLevel(west + i % width, north + i / width) : -1;
+        }
+
+        /** 排除两个桥头及其陆侧第一格引道，不在桥面开支路。 */
+        boolean bridgeApproach(int i) {
+            if (near < 0) return false;
+            int step = near / width == far / width ? 1 : width;
+            return i == near || i == far || i == near - step || i == far + step;
+        }
+
+        /** 路径已临时铺好且中途无侧接，只检查本次分出的两个面和既有桥的绕行距离。 */
+        boolean fitsBranch(int from, int step) {
+            return fitsBothSides(from, from + step, step) && (near < 0 || !shortLoop(near, far));
         }
 
         /** 临时标记候选的空地，已存在的支路不改等级。检查完立即还原，不影响后续候选。 */

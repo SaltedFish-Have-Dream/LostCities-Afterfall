@@ -1,6 +1,6 @@
 # Lost Cities · AfterFall 新增功能使用说明
 
-适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.20`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。路网 V4.4.2、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
+适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.21`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。路网 V4.5、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | `cities.districtProfile` | `afterfall:metro` | 选择分区方案 |
 | `lostcity.worldStyle` | `afterfall:city` | 选择世界风格和组合楼选址参数 |
-| `lostcity.streetGenerationMode` | `ADAPTIVE_GRID_V4_4_2` | 城内自适应路网 |
+| `lostcity.streetGenerationMode` | `ADAPTIVE_GRID_V4_5` | 城内自适应路网，新维度生效 |
 | `lostcity.highwayGenerationMode` | `INTERCITY_NETWORK_V1` | 独立的城际高速网络 |
 | `lostcity.multiBuildingStreetConflict` | `BLOCK_ALL` | 保护城内各级道路 |
 
@@ -116,7 +116,11 @@ function inspectArea(level, pos) {
 | 字段 | 当前值 | 调整效果 |
 | --- | ---: | --- |
 | `adaptivePrimarySpacing` | 12 | 主干道基准间距，单位为区块 |
-| `adaptiveMinBlockWidth` | 4 | V4.4.2 按 `max(5, 配置值)` 执行，当前有效下限为 5 |
+| `adaptiveMinBlockWidth` | 4 | V4.5 按 `max(5, 配置值)` 执行，当前有效下限为 5 |
+| `adaptiveBranchChance` | 0.55 | 每个末级地块尝试规划一次支路的概率，允许留空 |
+| `adaptiveBranchMaxLength` | 6 | 尽头路只选 3～4 格。设为小于 `tertiaryRoadMinLength` 时关闭所有支路 |
+| `adaptiveThroughMaxLength` | 10 | 直穿支路上限，单位为区块 |
+| `adaptiveBendMaxLength` | 14 | L 形支路两臂合计上限，拐角只计一次。净宽 5 时至少需要 11 格 |
 | `plannedPrimaryBridgeChance` | 1.0 | 合格主干道桥位的尝试概率 |
 | `plannedPrimaryBridgeMaxLength` | 12 | 主干道桥最大跨水区块数 |
 | `plannedSecondaryBridgeMaxLength` | 5 | 次干道桥最大跨水区块数，范围 0～6，0 关闭 |
@@ -124,6 +128,8 @@ function inspectArea(level, pos) {
 **5×5 指围合街区内部的净宽和净深**，道路本身不计入。地形边缘、局部不规则弯折、断头路和城际高速仍可能留下窄地块。该规则也不保证能放下任意 5×5 建筑。
 
 次干道优先补短桥，每个主干道街区最多规划一座，避开邻近主桥和容易形成小环路的位置。遇水未搭桥时先看跨度、两岸接入条件和附近已有桥梁。
+
+[V4.5 支路](afterfall_roads_v4.md)在普通城区的主次路和桥梁定案后选址。支路优先接入次干道直段，至少服务两处原本不临街的同层地块。站在内街执行 `/lostcities debug`，检查日志中的 `effectivePlannedRoadType` 和 `tertiaryPlanning`。原始几何的 `tertiarySegment` 为空是正常现象。维度已保存的路网模式优先，比较新旧布局请新建世界。
 
 `multiBuildingStreetConflict` 当前选用 `BLOCK_ALL`，组合楼不能覆盖主干道、次干道或支路。`OVERRIDE_MINOR` 允许覆盖次干道和支路，`OVERRIDE_ALL` 还允许覆盖主干道。希望增加大型建筑时建议先检查选址预算和临街要求，保留道路保护。
 

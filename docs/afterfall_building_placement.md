@@ -1,6 +1,6 @@
 # AfterFall V1.2.1 建筑朝向、临街与多区块拼装
 
-从 `1.20-7.5.13-afterfall.15` 起，规划路网下自然抽取的 1×1 建筑可按模板配置临街规则。从 `afterfall.18` 起，多区块建筑可独立启用[整栋旋转](#v120-多区块整栋旋转)。AfterFall 使用 `af_city` 和 `ADAPTIVE_GRID_V4_4_2`。无需新增 profile 参数。
+从 `1.20-7.5.13-afterfall.15` 起，规划路网下自然抽取的 1×1 建筑可按模板配置临街规则。从 `afterfall.18` 起，多区块建筑可独立启用[整栋旋转](#v120-多区块整栋旋转)。AfterFall 使用 `af_city` 和 `ADAPTIVE_GRID_V4_5`。无需新增 profile 参数。
 
 ## 配置一栋临街商店
 

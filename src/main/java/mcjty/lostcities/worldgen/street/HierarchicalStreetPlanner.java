@@ -83,6 +83,17 @@ public final class HierarchicalStreetPlanner {
         return plan == null ? null : plan.at(x, z);
     }
 
+    /** 调试命令复用实际归属街区的修整快照。主路、旧模式和超预算的街区不提供支路统计。 */
+    public String branchDebug(int x, int z, StreetAccess.Land land) {
+        if (access == null || !settings.naturalBranches()) return null;
+        // 通过实际折线查找归属，不能把错位带上的道路误报到相邻规划格。
+        RawRoad raw = rawAt(x, z);
+        if (raw.roadType == PlannedRoadType.PRIMARY || !raw.block.naturalBranches) return null;
+        // 与正式生成共用缓存和地块条件，不再独立抽取一次支路。
+        StreetAccess.Plan plan = access.plan(raw.block, land);
+        return plan == null ? null : plan.branchDebug();
+    }
+
     /** 桥头保护和水面生成只查所属街区的同一份快照，不跨主路寻找对岸。 */
     public StreetAccess.Span secondarySpan(int x, int z, StreetAccess.Land land) {
         if (access == null || settings.secondaryBridgeMaxLength() == 0) return null;
@@ -124,7 +135,7 @@ public final class HierarchicalStreetPlanner {
                 block.secondaryX, block.secondaryZ, raw.tertiary);
     }
 
-    /** 先保留主干道，再检查次干道的局部裁剪，支路仍按原始子街区生成。 */
+    /** 按实际主路确定街区归属。只查询原始几何，后置支路留给 connectedInterior。 */
     private RawRoad rawAt(int chunkX, int chunkZ) {
         BlockLayout block = getBlockLayout(chunkX, chunkZ);
         if (block.routes != null) {
@@ -160,7 +171,7 @@ public final class HierarchicalStreetPlanner {
         return interior(block, chunkX, chunkZ);
     }
 
-    /** V4.1 按实际分隔段查询。旧版保留整条轴线减去裁剪段的语义。 */
+    /** 读取原始路网。后置支路的街区仅返回次干道骨架，实际支路由修整快照提供。 */
     private RawRoad interior(BlockLayout block, int chunkX, int chunkZ) {
         if (block.subdivision != null) {
             // 分隔线上返回内部节点，其他位置只需查询所属叶子中的一条支路。
@@ -176,6 +187,8 @@ public final class HierarchicalStreetPlanner {
             }
             return new RawRoad(PlannedRoadType.SECONDARY, block, null);
         }
+        // 直角街区没有分割树，后置规划时也不能在逐格查询中重抽旧支路。
+        if (block.naturalBranches) return new RawRoad(PlannedRoadType.NONE, block, null);
         TertiaryRoadSegment tertiary = getTertiarySegment(block, chunkX, chunkZ);
         if (tertiary != null && tertiary.contains(chunkX, chunkZ)) {
             return new RawRoad(PlannedRoadType.TERTIARY, block, tertiary);
@@ -232,21 +245,65 @@ public final class HierarchicalStreetPlanner {
         // 每向仅一条线时保留 V4 的直角弯候选，避免所有街区都必须有一条贯穿的直路。
         boolean corner = settings.lotGridSize() > 0 && countX == 1 && countZ == 1
                 && unitDouble(hash(JUNCTION_SALT, blockX, blockZ, 0)) < 0.30;
+        // 超大街区不进 StreetAccess，在这里保留原有几何支路，避免相邻裁剪时丢掉整类道路。
+        boolean natural = settings.naturalBranches() && access != null && routes != null && settings.lotGridSize() > 0
+                && routes.east().max() - routes.west().min() + 1 <= StreetAccess.MAX_SIDE
+                && routes.south().max() - routes.north().min() + 1 <= StreetAccess.MAX_SIDE;
         if (settings.lotGridSize() > 0 && !corner) {
-            // 种子锚定实际街区，跨候选格重算得到同一棵树。缓存不保留评分时的临时数据。
-            StreetSubdivision subdivision = new StreetSubdivision(this, routes, westX, northZ, eastX, southZ);
-            StreetSubdivision.Node root = subdivision.plan(countX, countZ, hash(0x5355424449563431L, blockX, blockZ, 0));
-            return new BlockLayout(blockX, blockZ, westX, northZ, eastX, southZ, density,
-                    subdivision.axesX(), subdivision.axesZ(), List.of(), routes, root);
+            BlockLayout block = subdivide(blockX, blockZ, density, routes, countX, countZ, natural);
+            // 仅极密配置可能超过内街预算。回退时使用相同种子，不读取其他布局或地形。
+            if (natural && exceedsRoadBudget(block, countX, countZ)) {
+                return subdivide(blockX, blockZ, density, routes, countX, countZ, false);
+            }
+            return block;
         }
         List<Integer> secondaryX = selectSecondaryPositions(blockX, blockZ, westX, spacingX, countX,
                 SECONDARY_X_POSITION_SALT);
         List<Integer> secondaryZ = selectSecondaryPositions(blockX, blockZ, northZ, spacingZ, countZ,
                 SECONDARY_Z_POSITION_SALT);
-        // 将不可变裁剪结果与布局一并缓存，负坐标也按实际主干道围成的街区抽签。
+        // 直角布局只有两条分隔线，外框合规时不会达到内街预算。四个逻辑子格仍独立抽签。
+        List<BranchCell> cells = natural ? new ArrayList<>(4) : null;
         List<SecondaryGap> gaps = settings.irregularSecondary()
-                ? secondaryGaps(blockX, blockZ, westX, northZ, eastX, southZ, secondaryX, secondaryZ) : List.of();
-        return new BlockLayout(blockX, blockZ, westX, northZ, eastX, southZ, density, secondaryX, secondaryZ, gaps, routes, null);
+                ? secondaryGaps(blockX, blockZ, westX, northZ, eastX, southZ, secondaryX, secondaryZ, cells) : List.of();
+        // 发布前冻结临时列表，保证不同查询线程只能看到完整的候选集合。
+        return new BlockLayout(blockX, blockZ, westX, northZ, eastX, southZ, density, secondaryX, secondaryZ,
+                gaps, routes, null, natural, natural ? List.copyOf(cells) : List.of());
+    }
+
+    /** 在主路安全内矩形中划分次干道。后置模式按西北优先顺序收集通过概率判定的叶子。 */
+    private BlockLayout subdivide(int blockX, int blockZ, double density, PrimaryRoutes routes,
+                                  int countX, int countZ, boolean natural) {
+        // 两侧主路向内偏移时取最靠内的路面坐标，矩形边界本身不算用地。
+        int west = routes.west().max(), north = routes.north().max();
+        int east = routes.east().min(), south = routes.south().min();
+        // 空列表表示本次仍待修整，null 表示旧版在叶子内立即选路。
+        List<BranchCell> cells = natural ? new ArrayList<>() : null;
+        StreetSubdivision subdivision = new StreetSubdivision(this, routes, west, north, east, south, cells);
+        // 以实际街区为种子，跨候选格重算得到同一棵树。
+        StreetSubdivision.Node root = subdivision.plan(countX, countZ, hash(0x5355424449563431L, blockX, blockZ, 0));
+        return new BlockLayout(blockX, blockZ, west, north, east, south, density, subdivision.axesX(),
+                subdivision.axesZ(), List.of(), routes, root, natural, natural ? List.copyOf(cells) : List.of());
+    }
+
+    /** 与修整器按同一实际主路边界核对次干道预算，默认条数上限只需检查跨度。 */
+    private boolean exceedsRoadBudget(BlockLayout block, int countX, int countZ) {
+        PrimaryRoutes frame = block.routes;
+        // 两侧主路不计入内街，粗略上界按每一条分隔线贯穿整个外框计算。
+        int width = frame.east().max() - frame.west().min() - 1;
+        int height = frame.south().max() - frame.north().min() - 1;
+        if (countX * height + countZ * width <= StreetAccess.MAX_ROADS) return false;
+        // 只有外框和路数同时接近上限时才逐格核算，最多检查 30×30 个区块。
+        int count = 0;
+        // 用实际外框枚举可能延伸到安全矩形以外的次干道。
+        for (int z = frame.north().min() + 1; z < frame.south().max(); z++) {
+            for (int x = frame.west().at(z) + 1; x < frame.east().at(z); x++) {
+                // 排除主路折角和外侧地块，与 StreetAccess.Work.build 的归属判断一致。
+                if (z <= frame.north().at(x) || z >= frame.south().at(x) || frame.contains(x, z)) continue;
+                // 只查本次分割树，超过预算即可结束，不触发相邻布局查询。
+                if (inside(block, x, z) == PlannedRoadType.SECONDARY && ++count > StreetAccess.MAX_ROADS) return true;
+            }
+        }
+        return false;
     }
 
     /** 仅两个相邻街区的公共节点决定共边，局部缓存冲突不会影响路径。 */
@@ -307,14 +364,14 @@ public final class HierarchicalStreetPlanner {
         return primaryAt(x, z) && primaryAt(x - dx, z - dz) && primaryAt(x + dx, z + dz);
     }
 
-    /** V3.2 仅在布局缓存未命中时决定删去哪几段，坐标均为区块。 */
+    /** 在布局缓存未命中时裁剪次干道，后置模式同时记录候选子格。坐标均为世界区块。 */
     private List<SecondaryGap> secondaryGaps(int bx, int bz, int west, int north, int east, int south,
-                                              List<Integer> xs, List<Integer> zs) {
+                                              List<Integer> xs, List<Integer> zs, List<BranchCell> cells) {
         // 单轴路网没有可供转向的交点，保留原来唯一的穿行方向。
         if (xs.isEmpty() || zs.isEmpty()) return List.of();
         List<SecondaryGap> gaps = new ArrayList<>();
-        // 复用 V3 的支路抽签，先锁定入口与贯通出口所在的整段次干道。
-        List<Contact> contacts = branchContacts(bx, bz, west, north, east, south, xs, zs);
+        // 旧支路需要锁定接入段，后置支路则服从裁剪后仍存在的实际路口。
+        List<Contact> contacts = branchContacts(bx, bz, west, north, east, south, xs, zs, cells);
         long choice = hash(MERGE_SALT, bx, bz, 0);
         // 两轴各有至少两条次干道才有内部环路。移除至多一条内部边，保留绕行路径。
         SecondaryGap merge = null;
@@ -374,10 +431,10 @@ public final class HierarchicalStreetPlanner {
         return null;
     }
 
-    /** 按旧子街区边界计算支路端点，避免修改支路入口、长度或随机种子。 */
+    /** 沿用子格抽签。提供收集列表时只记边界，不用尚未选定的支路预锁次干道。 */
     private List<Contact> branchContacts(int bx, int bz, int west, int north, int east, int south,
-                                         List<Integer> xs, List<Integer> zs) {
-        List<Contact> contacts = new ArrayList<>();
+                                          List<Integer> xs, List<Integer> zs, List<BranchCell> cells) {
+        List<Contact> contacts = cells == null ? new ArrayList<>() : List.of();
         for (int i = 0; i <= xs.size(); i++) {
             int x0 = i == 0 ? west : xs.get(i - 1);
             int x1 = i == xs.size() ? east : xs.get(i);
@@ -386,6 +443,13 @@ public final class HierarchicalStreetPlanner {
                 int z1 = j == zs.size() ? south : zs.get(j);
                 long id = hash(TERTIARY_CHANCE_SALT, bx, bz, i * 257 + j);
                 if (unitDouble(id) >= settings.tertiaryChance()) continue;
+                if (cells != null) {
+                    // 沿用支路上限低于下限时禁用全部支路的约定，另混合一次以分离形状与抽签。
+                    if (settings.tertiaryMaxLength() >= settings.tertiaryMinLength()) {
+                        cells.add(new BranchCell(x0, z0, x1, z1, mix64(id)));
+                    }
+                    continue;
+                }
                 Branch path = localBranch(id, x0, x1, z0, z1);
                 if (path == null) continue;
                 TertiaryRoadSegment first = path.first;
@@ -799,6 +863,10 @@ public final class HierarchicalStreetPlanner {
 
     private record RawRoad(PlannedRoadType roadType, BlockLayout block, TertiaryRoadSegment tertiary) { }
 
+    /** 后置支路候选的世界区块边界，内部不含边界。直角布局的部分边可能已裁掉，仍须验证端口。 */
+    record BranchCell(int x0, int z0, int x1, int z1, long seed) { }
+
+    /** 单个主路街区的不可变布局，后置支路关闭或未命中概率时，候选列表均为空。 */
     public record BlockLayout(
             int blockX,
             int blockZ,
@@ -811,6 +879,8 @@ public final class HierarchicalStreetPlanner {
             List<Integer> secondaryZ,
             List<SecondaryGap> gaps,
             PrimaryRoutes routes,
-            StreetSubdivision.Node subdivision
+            StreetSubdivision.Node subdivision,
+            boolean naturalBranches,
+            List<BranchCell> branchCells
     ) { }
 }

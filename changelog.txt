@@ -1,3 +1,6 @@
+1.20-7.5.13-afterfall.21:
+- Added ADAPTIVE_GRID_V4_5. Local streets now follow available lots and can keep useful short dead ends at city edges. Set adaptiveBendMaxLength to control L-shaped branches.
+
 1.20-7.5.13-afterfall.20:
 - Fixed sideways center and edge markings on north-south street bridges.
 

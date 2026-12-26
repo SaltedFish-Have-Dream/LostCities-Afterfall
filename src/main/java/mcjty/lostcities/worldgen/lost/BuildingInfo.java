@@ -647,6 +647,11 @@ public class BuildingInfo implements ILostChunkInfo {
         return provider.getStreetPlanner().connectedInterior(coord.chunkX(), coord.chunkZ(), new RoadLand(provider));
     }
 
+    /** 调试命令读取与预览及实际选址相同的支路快照，避免重新模拟候选。 */
+    public static String branchDebug(ChunkCoord coord, IDimensionInfo provider) {
+        return provider.getStreetPlanner().branchDebug(coord.chunkX(), coord.chunkZ(), new RoadLand(provider));
+    }
+
     /** 桥梁生成和多区块建筑选址共用内街快照。球形世界与陆地修整保持相同的排除条件。 */
     public static StreetAccess.Span secondarySpan(ChunkCoord coord, IDimensionInfo provider) {
         LostCityProfile profile = provider.getProfile();
@@ -662,6 +667,14 @@ public class BuildingInfo implements ILostChunkInfo {
             ChunkCoord pos = new ChunkCoord(provider.dimension(), x, z);
             return isCityRaw(pos, provider, provider.getProfile()) && DistrictPlanner.areaAt(provider, pos) == null
                     && !City.isChunkOccupied(provider, pos);
+        }
+
+        /** 仅对入围支路检查同层高速和地面铁路，不能从这里回查最终道路或建筑。 */
+        @Override
+        public int branchLevel(int x, int z) {
+            ChunkCoord pos = new ChunkCoord(provider.dimension(), x, z);
+            int level = getCityLevel(pos, provider);
+            return StreetFrontage.openSurface(pos, provider, provider.getProfile(), level) ? level : -1;
         }
 
         /** 整跨排除地面高速，避免 LC 按单区块跳过桥梁后留下缺口。 */

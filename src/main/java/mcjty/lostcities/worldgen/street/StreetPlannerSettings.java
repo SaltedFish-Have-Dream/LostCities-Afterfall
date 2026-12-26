@@ -27,10 +27,15 @@ public record StreetPlannerSettings(
         int secondaryBridgeMaxLength,
         int minBlockWidth,
         boolean dropTinyIslands,
-        boolean trimParallelEnds
+        boolean trimParallelEnds,
+        int bendMaxLength
 ) {
     /** 验证维度快照。V3 上限低于下限时该街区不出支路。 */
     public StreetPlannerSettings {
+        // 零仅用于沿用原有几何支路的模式和地形，正数表示独立的转弯总长上限。
+        if (bendMaxLength < 0 || bendMaxLength > 32) {
+            throw new IllegalArgumentException("Bend length must be 1 to 32 chunks, or 0 for geometric branches");
+        }
         if (minBlockWidth != 0 && (minBlockWidth < 3 || minBlockWidth > 6)) {
             throw new IllegalArgumentException("Minimum block width must be 3 to 6 chunks, or 0 for older modes");
         }
@@ -59,6 +64,11 @@ public record StreetPlannerSettings(
         }
     }
 
+    /** 是否在普通城区按 V4.5 规则规划支路。上限不足以转弯时仍可规划直路。 */
+    public boolean naturalBranches() {
+        return bendMaxLength > 0;
+    }
+
     /** 无存档的预览环境使用配置指定的模式。 */
     public static StreetPlannerSettings fromProfile(LostCityProfile profile) {
         return fromProfile(profile, profile.STREET_GENERATION_MODE);
@@ -69,12 +79,15 @@ public record StreetPlannerSettings(
         return fromProfile(profile, mode, MultiSettings.DEFAULT.areasize());
     }
 
-    /** 按存档模式快照参数。V4.1 起读取建筑网格，V4.2 起另设直穿上限，零表示沿用旧规则。 */
+    /** 按维度模式快照参数。V4.1 起读取建筑网格，V4.2 起另设直穿上限，V4.5 起另设转弯上限。 */
     public static StreetPlannerSettings fromProfile(LostCityProfile profile, StreetGenerationMode mode, int areaSize) {
         boolean connected = mode.repairsInterior();
         // 只持久化维度模式。保留旧 profile 净宽，避免旧世界新生成的地块改变布局。
         int width = mode.limitsBlockWidth() ? profile.ADAPTIVE_MIN_BLOCK_WIDTH : 0;
-        boolean relaxed = mode == StreetGenerationMode.ADAPTIVE_GRID_V4_4_2;
+        // 太空和球形维度跳过 StreetAccess，在几何规划阶段保留支路。
+        boolean natural = mode == StreetGenerationMode.ADAPTIVE_GRID_V4_5 && !profile.isSpace() && !profile.isSpheres();
+        // 即使地形回退，V4.5 仍沿用 V4.4.2 的五区块净宽和两格孤段清理。
+        boolean relaxed = mode == StreetGenerationMode.ADAPTIVE_GRID_V4_4_2 || mode == StreetGenerationMode.ADAPTIVE_GRID_V4_5;
         boolean trimParallel = mode == StreetGenerationMode.ADAPTIVE_GRID_V4_4_1;
         boolean subdivide = connected || mode == StreetGenerationMode.ADAPTIVE_GRID_V4_1;
         boolean routed = subdivide || mode == StreetGenerationMode.ADAPTIVE_GRID_V4;
@@ -99,6 +112,7 @@ public record StreetPlannerSettings(
                 mode == StreetGenerationMode.ADAPTIVE_GRID_V4_2_1 || mode.supportsSecondaryBridges(),
                 mode.supportsSecondaryBridges() ? profile.PLANNED_SECONDARY_BRIDGE_MAX_LENGTH : 0,
                 relaxed ? Math.max(5, width) : width,
-                relaxed || trimParallel, trimParallel);
+                relaxed || trimParallel, trimParallel,
+                natural ? profile.ADAPTIVE_BEND_MAX_LENGTH : 0);
     }
 }

@@ -77,6 +77,11 @@ public class CommandDebug implements Command<CommandSourceStack> {
             System.out.println("secondaryRoadsZ = " + planned.secondaryRoadsZ());
             System.out.println("streetDensity = " + planned.density());
             System.out.println("tertiarySegment = " + planned.tertiarySegment());
+            // V4.5 原始几何只含主次路，另列当前主路街区实际筛选结果。
+            String branches = BuildingInfo.branchDebug(coord, dimInfo);
+            if (branches != null) {
+                System.out.println("tertiaryPlanning = " + branches);
+            }
             System.out.println("multiBuildingStreetConflict = " + info.profile.MULTI_BUILDING_STREET_CONFLICT);
             System.out.println("multiBuildingSuppressedRoad = " + (info.rawPlannedRoadType != info.plannedRoadType
                     && info.multiBuildingPos.isMulti()));

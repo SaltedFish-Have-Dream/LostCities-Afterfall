@@ -214,6 +214,8 @@ public class LostCityProfile implements ILostCityProfile {
     public float ADAPTIVE_BRANCH_CHANCE = .55f;
     public int ADAPTIVE_BRANCH_MAX_LENGTH = 6;
     public int ADAPTIVE_THROUGH_MAX_LENGTH = 10;
+    // V4.5 的 L 形支路按两臂总长计量，转角只占一个区块。
+    public int ADAPTIVE_BEND_MAX_LENGTH = 14;
     public int ADAPTIVE_MIN_BLOCK_WIDTH = 4;
     public int PRIMARY_ROAD_SPACING_X = 8;
     public int PRIMARY_ROAD_SPACING_Z = 8;
@@ -336,6 +338,7 @@ public class LostCityProfile implements ILostCityProfile {
         CITYSPHERE_32GRID = cfg.getBoolean("grid32", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_32GRID, "If this is true then city spheres are aligned to a 32x32 grid. Otherwise they are aligned to a 16x16 grid");
     }
 
+    /** 读写城市生成参数，同时登记各选项的范围和说明。 */
     private void initLostcity(Configuration cfg) {
         description = cfg.getString("description", LostCityProfile.CATEGORY_LOSTCITY, description, "The description of this profile");
         extraDescription = cfg.getString("extraDescription", LostCityProfile.CATEGORY_LOSTCITY, extraDescription, "Additional information");
@@ -445,7 +448,7 @@ public class LostCityProfile implements ILostCityProfile {
                         StreetGenerationMode.ADAPTIVE_GRID_V4_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_2.name(),
                         StreetGenerationMode.ADAPTIVE_GRID_V4_2_1.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_3.name(),
                         StreetGenerationMode.ADAPTIVE_GRID_V4_4.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_4_1.name(),
-                        StreetGenerationMode.ADAPTIVE_GRID_V4_4_2.name() });
+                        StreetGenerationMode.ADAPTIVE_GRID_V4_4_2.name(), StreetGenerationMode.ADAPTIVE_GRID_V4_5.name() });
         STREET_GENERATION_MODE = StreetGenerationMode.byName(streetMode);
         // V3 与 V4 共用自适应路网参数。
         ADAPTIVE_PRIMARY_SPACING = cfg.getInt("adaptivePrimarySpacing", CATEGORY_LOSTCITY, ADAPTIVE_PRIMARY_SPACING,
@@ -453,14 +456,17 @@ public class LostCityProfile implements ILostCityProfile {
         ADAPTIVE_PRIMARY_CHANCE = cfg.getFloat("adaptivePrimaryChance", CATEGORY_LOSTCITY, ADAPTIVE_PRIMARY_CHANCE,
                 0, 1, "V3 chance for an optional primary candidate before avoiding consecutive hits");
         ADAPTIVE_BRANCH_CHANCE = cfg.getFloat("adaptiveBranchChance", CATEGORY_LOSTCITY, ADAPTIVE_BRANCH_CHANCE,
-                0, 1, "V3 chance for one local road in an eligible cell");
+                0, 1, "Chance to attempt one branch per eligible cell in adaptive layouts");
         ADAPTIVE_BRANCH_MAX_LENGTH = cfg.getInt("adaptiveBranchMaxLength", CATEGORY_LOSTCITY, ADAPTIVE_BRANCH_MAX_LENGTH,
-                1, 32, "Maximum local road length in chunks (V4.2 uses a separate limit for straight through roads)");
+                1, 32, "Maximum branch length in chunks. V4.2+ limits straight crossings separately and V4.5 also separates bends. Values below tertiaryRoadMinLength disable all branches");
         ADAPTIVE_THROUGH_MAX_LENGTH = cfg.getInt("adaptiveThroughMaxLength", CATEGORY_LOSTCITY, ADAPTIVE_THROUGH_MAX_LENGTH,
-                1, 32, "V4.2 maximum straight through branch length in chunks");
+                1, 32, "Maximum straight through branch length in chunks for V4.2 and later");
+        // 普通尽头路不需要为闭环净宽预留两臂，转弯上限独立配置。
+        ADAPTIVE_BEND_MAX_LENGTH = cfg.getInt("adaptiveBendMaxLength", CATEGORY_LOSTCITY, ADAPTIVE_BEND_MAX_LENGTH,
+                1, 32, "Maximum total length of a V4.5 L-shaped branch in chunks, counting the corner once");
         // 两条边都按去掉道路后的净尺寸计量，旧存档由维度模式隔离。
         ADAPTIVE_MIN_BLOCK_WIDTH = cfg.getInt("adaptiveMinBlockWidth", CATEGORY_LOSTCITY, ADAPTIVE_MIN_BLOCK_WIDTH,
-                3, 6, "Minimum enclosed block width and depth in chunks, excluding roads. V4.4.2 enforces at least 5");
+                3, 6, "Minimum enclosed block width and depth in chunks, excluding roads. V4.4.2 and V4.5 enforce at least 5");
         PRIMARY_ROAD_SPACING_X = cfg.getInt("primaryRoadSpacingX", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_X,
                 8, 128, "Horizontal chunk spacing of candidate north/south primary-road corridors");
         PRIMARY_ROAD_SPACING_Z = cfg.getInt("primaryRoadSpacingZ", LostCityProfile.CATEGORY_LOSTCITY, PRIMARY_ROAD_SPACING_Z,
@@ -521,6 +527,10 @@ public class LostCityProfile implements ILostCityProfile {
         if (TERTIARY_ROAD_CHANCE < 0 || TERTIARY_ROAD_CHANCE > 1
                 || TERTIARY_ROAD_MIN_LENGTH < 1 || TERTIARY_ROAD_MAX_LENGTH > 32) {
             throw new IllegalArgumentException("Invalid tertiary road chance or length");
+        }
+        // JSON 输入不会自动套用取值范围，不能让配置值 0 触发规划器内部的几何回退。
+        if (ADAPTIVE_BEND_MAX_LENGTH < 1 || ADAPTIVE_BEND_MAX_LENGTH > 32) {
+            throw new IllegalArgumentException("adaptiveBendMaxLength must be between 1 and 32 chunks");
         }
 
         FOUNTAIN_CHANCE = cfg.getFloat("fountainChance", LostCityProfile.CATEGORY_LOSTCITY, FOUNTAIN_CHANCE, 0.0f, 1.0f, "The chance that a street section contains a fountain");

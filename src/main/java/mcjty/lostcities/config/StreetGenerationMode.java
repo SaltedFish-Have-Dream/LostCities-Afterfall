@@ -18,11 +18,13 @@ public enum StreetGenerationMode {
     ADAPTIVE_GRID_V4_3,
     ADAPTIVE_GRID_V4_4,
     ADAPTIVE_GRID_V4_4_1,
-    ADAPTIVE_GRID_V4_4_2;
+    ADAPTIVE_GRID_V4_4_2,
+    ADAPTIVE_GRID_V4_5;
 
     /** V4.4 起用同一净宽限制约束街区分割和补路。 */
     public boolean limitsBlockWidth() {
-        return this == ADAPTIVE_GRID_V4_4 || this == ADAPTIVE_GRID_V4_4_1 || this == ADAPTIVE_GRID_V4_4_2;
+        return this == ADAPTIVE_GRID_V4_4 || this == ADAPTIVE_GRID_V4_4_1
+                || this == ADAPTIVE_GRID_V4_4_2 || this == ADAPTIVE_GRID_V4_5;
     }
 
     /** V4.3 起使用同一套次干道短桥和桥头保护规则。 */
