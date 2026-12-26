@@ -13,9 +13,15 @@ public final class Statistics {
     private int size;
     private int next;
     private long failures;
+    private long successfulGenerations;
     private long resetAt = System.nanoTime();
     private volatile Window active;
     private Window last;
+
+    /** 当前维度内主生成的累计成功次数，独立于可重置的耗时窗口。 */
+    public synchronized long successfulGenerations() {
+        return successfulGenerations;
+    }
 
     /** 场景行与生成体使用相同的起止点，各阶段可以嵌套，不应相加。 */
     public enum Phase {
@@ -242,6 +248,8 @@ public final class Statistics {
         long end = System.nanoTime();
         long allocated = sample == null ? -1 : Allocation.bytes();
         synchronized (this) {
+            // 沿用原有归并锁，跨越采样重置的调用也计入缓存增长的分母。
+            if (success) successfulGenerations++;
             if (started - resetAt < 0) return;
             long duration = end - started;
             if (success) {

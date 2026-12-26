@@ -28,13 +28,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
 
-    /**
-     * On dedicated servers the dimensionInfo cache is no problem. The server starts only once
-     * and will have the correct dimension info and for the clients it doesn't matter.
-     * However, to make sure that on a single player world this cache is cleared when the player
-     * exits the world and creates a new one we keep a static flag which is incremented whenever
-     * the player exits the world. That is then used to help clear this cache
-     */
+    // 服务端停止后主动释放。配置变更和新世界标记仍用版本号触发按需刷新。
     private final Map<ResourceKey<Level>, IDimensionInfo> dimensionInfo = new ConcurrentHashMap<>();
     private static final int GENERATION_LOCK_STRIPES = 4096;
     private final ReentrantLock[] generationLocks = createGenerationLocks();
@@ -94,8 +88,8 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
      * dimension may generate concurrently. Cleanup waits for all active generation calls.</p>
      */
     public boolean runWithDimensionInfo(WorldGenLevel world, GenerationAction action) {
-        // 附属生成器共用锁和生命周期，独立于主区块采样。
-        return runWithDimensionInfo(world, false, (info, sample) -> action.generate(info));
+        // 附属生成器只在持锁回调内绑定区域，独立于主区块采样与随机数上下文。
+        return runWithDimensionInfo(world, false, (info, sample) -> GenerationContext.runCompanion(world, info, action));
     }
 
     /** 记录生命周期锁之前的时间，并在取得维度实例后查找对应的采样窗口。 */
@@ -238,6 +232,7 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
         return null;
     }
 
+    /** 等待主生成与附属生成退出，再释放当前服务端的维度和静态状态。 */
     public void cleanUp() {
         lifecycleLock.writeLock().lock();
         try {
@@ -247,12 +242,13 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
         }
     }
 
+    /** 持有生命周期写锁。先关闭维度服务，再释放其依赖的规划与资源表。 */
     private void cleanUpInternal() {
         LostCities.lostCitiesImp.cleanUp();
-        ForgeEventHandlers.cleanUp();
-        AssetRegistries.reset();
         dimensionInfo.values().forEach(IDimensionInfo::shutdown);
         dimensionInfo.clear();
+        ForgeEventHandlers.cleanUp();
+        AssetRegistries.reset();
         dimensionInfoDirtyCounter = globalDimensionInfoDirtyCounter;
     }
 }

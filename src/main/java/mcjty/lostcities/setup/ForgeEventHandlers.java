@@ -45,6 +45,7 @@ import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -200,17 +201,32 @@ public class ForgeEventHandlers {
         ChunkPartData.write(event.getChunk(), event.getData());
     }
 
+    /** 启动时兜底清理上次残留，保留创建界面传入的新世界配置。 */
     @SubscribeEvent
     public void onServerStarting(ServerAboutToStartEvent event) {
-        spawnPositions.clear();
-        cleanUp();
+        releaseWorld();
     }
 
+    /** 停止接收地图任务。此时区块仍可能继续生成和保存。 */
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
         mcjty.lostcities.commands.CommandDistrictMap.cancel();
-        cleanUp();
+    }
+
+    /** 在存档保存与维度卸载完成后释放，无需等到下个世界首次生成。 */
+    @SubscribeEvent
+    public void onServerStopped(ServerStoppedEvent event) {
+        releaseWorld();
         Config.reset();
+    }
+
+    /** 只在服务端边界清理待办与编辑索引，普通配置刷新不能丢弃活跃区块数据。 */
+    private void releaseWorld() {
+        mcjty.lostcities.commands.CommandDistrictMap.cancel();
+        Registration.LOSTCITY_FEATURE.get().cleanUp();
+        GlobalTodo.clear();
+        ChunkPartData.clear();
+        spawnPositions.clear();
     }
 
     public static void cleanUp() {

@@ -15,6 +15,8 @@ import net.minecraft.world.level.levelgen.LegacyRandomSource;
 public final class GenerationContext {
 
     private static final ThreadLocal<GenerationContext> CURRENT = new ThreadLocal<>();
+    // 附属特征可以只使用生命周期回调，不必为了读取区域而重置随机序列。
+    private static final ThreadLocal<WorldGenLevel> COMPANION_WORLD = new ThreadLocal<>();
     private static final ThreadLocal<GenerationContext> FALLBACK =
             ThreadLocal.withInitial(() -> new GenerationContext(123456789));
     private static final ThreadLocal<ScratchBuffers> REUSABLE_BUFFERS =
@@ -67,9 +69,25 @@ public final class GenerationContext {
         return context;
     }
 
+    /** 正式生成作用域优先，未自行打开作用域的附属特征也能访问本次区域。 */
     static WorldGenLevel currentWorld() {
         GenerationContext context = CURRENT.get();
-        return context == null ? null : context.world;
+        return context == null ? COMPANION_WORLD.get() : context.world;
+    }
+
+    /** 嵌套回调退出时还原外层区域，最外层退出时移除线程绑定。 */
+    static boolean runCompanion(WorldGenLevel world, IDimensionInfo info, LostCityFeature.GenerationAction action) {
+        WorldGenLevel previous = COMPANION_WORLD.get();
+        COMPANION_WORLD.set(world);
+        try {
+            return action.generate(info);
+        } finally {
+            if (previous == null) {
+                COMPANION_WORLD.remove();
+            } else {
+                COMPANION_WORLD.set(previous);
+            }
+        }
     }
 
     public static int nextPaletteIndex() {

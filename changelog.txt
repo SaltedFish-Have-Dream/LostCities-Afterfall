@@ -1,3 +1,7 @@
+1.20-7.5.13-afterfall.30:
+- Release generation regions after use and close dimension planning services when a world stops. A guest leaving a LAN world no longer resets the host's generation state.
+- Operators can use /lostcities stats cache to inspect cache growth, cleanup times and JVM heap usage.
+
 1.20-7.5.13-afterfall.29:
 - Reduced repeated chunk lookups and neighbor checks during block placement. Detailed /lostcities stats now counts shape callbacks and cross-chunk updates.
 

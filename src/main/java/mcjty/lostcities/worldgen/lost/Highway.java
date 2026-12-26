@@ -26,6 +26,11 @@ public class Highway {
                         new PerlinNoiseGenerator14(provider.getSeed(), 4)));
     }
 
+    /** 只统计旧版高速两个方向合计表的现有条目，不触发生成。 */
+    public static int cachedEntries() {
+        return X_HIGHWAY_LEVEL_CACHE.size() + Z_HIGHWAY_LEVEL_CACHE.size();
+    }
+
     public static void cleanCache() {
         HIGHWAY_NOISE.clear();
         X_HIGHWAY_LEVEL_CACHE.clear();

@@ -47,7 +47,7 @@
 
 [DefaultDimensionInfo](../src/main/java/mcjty/lostcities/worldgen/DefaultDimensionInfo.java#L62) 已拥有分区、路网、高速规划器。区块计划、风格、群系、铁路、部分建筑决策仍由各类静态持有。[ChunkCoord](../src/main/java/mcjty/lostcities/varia/ChunkCoord.java) 只含维度键和坐标。同名维度跨世界切换时，旧静态数据的隔离依靠清理时机。
 
-[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L204) 在服务端启动和停止时清理多项静态状态。[LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L250) 在另一条生命周期路径关闭维度服务和重置资源。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L246) 也调用了多项静态清理。这些入口需要分别核对，不能假定一次清理覆盖所有任务。现阶段只确认了所有权分散及部分表没有容量上限，尚无堆分析证据证明存在内存泄漏。
+自 `afterfall.30` 起，[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L205) 在服务端启动前和停止后统一调用 [LostCityFeature.cleanUp](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L236)，在生命周期写锁内关闭维度服务、释放 API 包装和共享生成数据。区块待办和编辑索引只在服务端边界清空。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L246) 仍有独立的清理路径。跨世界释放及同世界内各表增长的隔离对照见[性能记录](afterfall_performance_plan.md)。部分静态表仍没有容量上限。
 
 ## 3. 目标调用关系
 
@@ -133,7 +133,7 @@ flowchart TD
 ### 4.2 线程和退出顺序
 
 1. [生成入口](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L102) 持生命周期读锁，真实区块生成再对 3×3 邻域的锁条带去重、排序加锁，逆序释放。保留 4,096 条带和阶段锁，先测等待时间。禁止从低阶段回调高阶段或在持锁时等待需要同一把锁的任务。
-2. [GenerationContext](../src/main/java/mcjty/lostcities/worldgen/GenerationContext.java) 跟随当前生成调用。`DefaultDimensionInfo.getWorld()` 优先读取当前线程上下文，缺失时回退到可被 `setWorld` 更新的字段。长期规划状态只保留稳定的维度服务、种子和设置。结构检查显式接收本次区域，禁止异步任务捕获临时 `WorldGenRegion`、驱动器或编辑跟踪器。保留无世界的 GUI 回退。
+2. [GenerationContext](../src/main/java/mcjty/lostcities/worldgen/GenerationContext.java) 跟随当前生成调用。`DefaultDimensionInfo.getWorld()` 依次读取正式作用域、附属生成回调和维度长期持有的 `ServerLevel`。构造和 `setWorld` 都会取得所属服务端世界。结构检查使用本次区域，禁止异步任务捕获临时 `WorldGenRegion`、驱动器或编辑跟踪器。保留无世界的 GUI 回退。
 3. 高速服务在 [读取结果前等待 prepare](../src/main/java/mcjty/lostcities/worldgen/highway/HighwayPlanningService.java#L42)，工作线程还会读取城市等级。等级计算不得依赖最终高速或建筑。关闭时先阻止新请求并取消地图任务，允许已进入的生成调用和依赖任务有序结束，再关闭服务、解除维度引用并失效资源。避免在生命周期写锁内等待需要该锁的任务。仅调用线程池 `shutdown()` 不能证明所有任务已结束。
 4. 服务端停止、同进程切换世界、维度卸载、配置或资源失效、GUI 刷新分别核对。规范化统一、可重复调用的关闭入口。地图任务继续验证所属维度实例，预览只清自己的状态。资源重载若当前不支持在线切换，继续采用重启生效的约定。
 5. 实施期可在调试构建按调用栈记录阶段、维度、区块和允许的根区块依赖。不能仅靠线程局部栈排除跨线程等待，另查线程转储、阶段锁及 Future 依赖。正式运行不为每个地块保留完整调用轨迹。

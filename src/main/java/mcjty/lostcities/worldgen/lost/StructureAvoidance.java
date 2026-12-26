@@ -53,6 +53,11 @@ public final class StructureAvoidance {
     private StructureAvoidance() {
     }
 
+    /** 只统计组合楼结构避让表的现有条目，不触发生成。 */
+    public static int cachedEntries() {
+        return MULTIBUILDING_DECISIONS.size();
+    }
+
     public static void cleanCache() {
         MULTIBUILDING_DECISIONS.clear();
     }

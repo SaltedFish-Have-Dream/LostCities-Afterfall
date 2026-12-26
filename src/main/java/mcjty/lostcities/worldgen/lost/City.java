@@ -38,6 +38,11 @@ public class City {
     private static volatile Map<ChunkCoord, PreDefBuildingOffset> OCCUPIED_CHUNKS_BUILDING = null;
     private static volatile Map<ChunkCoord, PredefinedStreet> OCCUPIED_CHUNKS_STREET = null;
 
+    /** 只统计城市风格表的现有条目，不触发生成。 */
+    public static TimedCache.Snapshot cacheSnapshot() {
+        return CITY_STYLE_CACHE.snapshot();
+    }
+
     public static synchronized void cleanCache() {
         predefinedCityMap = null;
         predefinedBuildingMap = null;

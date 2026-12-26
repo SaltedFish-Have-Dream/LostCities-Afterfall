@@ -93,6 +93,11 @@ public class Railway {
 
     private static final Map<ChunkCoord, RailChunkInfo> RAIL_INFO = new ConcurrentHashMap<>();
 
+    /** 只统计铁路判定（含无铁路）表的现有条目，不触发生成。 */
+    public static int cachedEntries() {
+        return RAIL_INFO.size();
+    }
+
     public static void cleanCache() {
         RAIL_INFO.clear();
     }

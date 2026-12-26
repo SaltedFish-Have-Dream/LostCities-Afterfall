@@ -4,6 +4,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 
@@ -23,14 +24,30 @@ public class TimedCache<K, V> {
     private final ConcurrentMap<K, Entry<V>> cache = new ConcurrentHashMap<>();
     private final IntSupplier ttlSecondsSupplier;
     private final AtomicLong nextCleanupAt;
+    private long sweeps;
+    private long removed;
+    private long totalNanos;
+    private long maxNanos;
+
+    /** 当前物理条目与自上次清空以来的全表清扫统计，不保留键和值。 */
+    public record Snapshot(int entries, long sweeps, long removed, long totalNanos, long maxNanos) {}
+
+    /** 查询不触发清扫，也不刷新任何键的访问时间。 */
+    public synchronized Snapshot snapshot() {
+        return new Snapshot(cache.size(), sweeps, removed, totalNanos, maxNanos);
+    }
 
     public TimedCache(IntSupplier ttlSecondsSupplier) {
         this.ttlSecondsSupplier = ttlSecondsSupplier;
         this.nextCleanupAt = new AtomicLong(System.currentTimeMillis());
     }
 
+    /** 清空时重置本表统计，保持原有下一次清扫的调度时间。 */
     public void clear() {
         cache.clear();
+        synchronized (this) {
+            sweeps = removed = totalNanos = maxNanos = 0;
+        }
     }
 
     public V get(K key) {
@@ -114,15 +131,27 @@ public class TimedCache<K, V> {
         cleanup(now);
     }
 
+    /** 只对原有全表清扫计时，逐键重检过期和使用状态，单键访问不增加计数。 */
     private void cleanup(long now) {
+        long start = System.nanoTime();
         long ttlMillis = getTtlMillis();
-        if (ttlMillis <= 0) {
-            cache.forEach((key, ignored) -> cache.computeIfPresent(key,
-                    (k, entry) -> entry.activeUsers.get() == 0 ? null : entry));
-            return;
+        // 单线程遍历中复用同一删除函数，计入实际删除量，避免把并发插入误算成清扫差值。
+        int[] expired = {0};
+        BiFunction<K, Entry<V>, Entry<V>> expire = (key, entry) -> {
+            if ((ttlMillis <= 0 || now - entry.lastAccess >= ttlMillis) && entry.activeUsers.get() == 0) {
+                expired[0]++;
+                return null;
+            }
+            return entry;
+        };
+        cache.forEach((key, ignored) -> cache.computeIfPresent(key, expire));
+        long elapsed = System.nanoTime() - start;
+        synchronized (this) {
+            sweeps++;
+            removed += expired[0];
+            totalNanos += elapsed;
+            maxNanos = Math.max(maxNanos, elapsed);
         }
-        cache.forEach((key, ignored) -> cache.computeIfPresent(key, (k, entry) ->
-                now - entry.lastAccess >= ttlMillis && entry.activeUsers.get() == 0 ? null : entry));
     }
 
     private long getCleanupIntervalMillis() {

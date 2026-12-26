@@ -60,7 +60,8 @@ public class DefaultDimensionInfo implements IDimensionInfo {
 
     /** 初始化当前维度的规划器，路网只需读取一次世界风格中的建筑网格尺寸。 */
     public DefaultDimensionInfo(WorldGenLevel world, LostCityProfile profile, LostCityProfile profileOutside) {
-        this.world = world;
+        // 区域包含邻域区块列表，维度实例只保留对应的服务端世界。
+        this.world = world.getLevel();
         this.seed = world.getSeed();
         this.type = world.getLevel().dimension();
         this.profile = profile;
@@ -106,9 +107,10 @@ public class DefaultDimensionInfo implements IDimensionInfo {
         return potential * style.getCityChanceMultiplier(biome);
     }
 
+    /** 刷新维度的长期引用，不让最后一个生成区域跟随维度常驻。 */
     @Override
     public void setWorld(WorldGenLevel world) {
-        this.world = world;
+        this.world = world.getLevel();
     }
 
     @Override

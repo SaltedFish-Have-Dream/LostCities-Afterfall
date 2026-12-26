@@ -19,6 +19,11 @@ public class BiomeInfo {
         this.mainBiome = mainBiome;
     }
 
+    /** 只统计生物群系表的现有条目，不触发生成。 */
+    public static TimedCache.Snapshot cacheSnapshot() {
+        return BIOME_INFO_CACHE.snapshot();
+    }
+
     public static void cleanCache() {
         BIOME_INFO_CACHE.clear();
     }

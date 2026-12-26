@@ -164,11 +164,13 @@ public final class HighwayPlanningService implements AutoCloseable {
         planner.clearCaches();
     }
 
+    /** 生成侧已等待规划完成，退出时关闭专用线程池并丢弃内存结果，保留存档中的线路。 */
     @Override
     public void close() {
         if (executor instanceof ForkJoinPool pool) {
             pool.shutdown();
         }
+        clear();
     }
 
     public String getParallelismStats() {
@@ -190,7 +192,8 @@ public final class HighwayPlanningService implements AutoCloseable {
                 + ", cached futures: " + cachedFutureCount();
     }
 
-    private int cachedFutureCount() {
+    /** 只读取现有任务表的条目数，不发起规划。 */
+    public int cachedFutureCount() {
         return hubFutures.size() + candidateFutures.size() + selectionFutures.size()
                 + routeFutures.size() + prepareFutures.size();
     }

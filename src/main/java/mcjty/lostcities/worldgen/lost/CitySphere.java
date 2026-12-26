@@ -149,6 +149,11 @@ public class CitySphere implements ILostSphere {
         return sideBlock;
     }
 
+    /** 只统计城市球体表的现有条目，不触发生成。 */
+    public static int cachedEntries() {
+        return CITY_SPHERE_CACHE.size();
+    }
+
     public static void cleanCache() {
         CITY_SPHERE_CACHE.clear();
     }

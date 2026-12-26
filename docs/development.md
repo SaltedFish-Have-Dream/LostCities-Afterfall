@@ -1,5 +1,25 @@
 # Development notes
 
+## World lifetime and memory measurements
+
+Since `afterfall.30`, `DefaultDimensionInfo` retains the server level for the
+current world. Read the generation region inside `GenerationContext.open` or
+the `LostCityFeature.runWithDimensionInfo` callback. The callback restores
+the previous binding on return and on exceptions. Keep regions, drivers,
+trackers and their chunks out of long-lived tasks and caches.
+
+`ServerStoppingEvent` cancels pending map work. Chunk saves can still run
+at this point. `ServerStoppedEvent` releases the dimension services and
+shared generation state through the feature's lifecycle write lock, then
+drops the deferred work and editor indexes. The same boundary runs before
+server startup, preserving the new profile selection. Ordinary refreshes
+leave live chunk data and deferred work in place.
+
+Operators can run `/lostcities stats cache` twice in the same dimension to
+compare cache sizes and JVM heap usage. Shared rows include other dimensions.
+See the [performance notes](afterfall_performance_plan.md) for scope, sampling
+and the same-seed comparison.
+
 ## Single-building placement
 
 [AfterFall V1 placement](afterfall_building_placement.md) reads building rules after city-style inheritance.

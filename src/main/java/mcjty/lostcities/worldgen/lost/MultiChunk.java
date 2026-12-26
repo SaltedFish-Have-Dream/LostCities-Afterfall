@@ -42,6 +42,12 @@ public class MultiChunk {
 
     // Multichunks are indexed by the chunk coordinates divided by the area size
     private static final TimedCache<ChunkCoord, MultiChunk> MULTICHUNKS = new TimedCache<>(Config.CACHE_CLEANUP_SECONDS::get);
+
+    /** 只统计组合楼区域表的现有条目，不触发生成。 */
+    public static TimedCache.Snapshot cacheSnapshot() {
+        return MULTICHUNKS.snapshot();
+    }
+
     public static void cleanCache() {
         MULTICHUNKS.clear();
     }

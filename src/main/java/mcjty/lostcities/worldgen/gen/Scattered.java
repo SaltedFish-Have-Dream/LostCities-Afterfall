@@ -37,6 +37,11 @@ public class Scattered {
 
     private static final ConcurrentMap<ScatteredPlanKey, ScatteredPlan> PLANS = new ConcurrentHashMap<>();
 
+    /** 只统计散布区域计划表的现有条目，不触发生成。 */
+    public static int cachedEntries() {
+        return PLANS.size();
+    }
+
     public static void cleanCache() {
         PLANS.clear();
     }

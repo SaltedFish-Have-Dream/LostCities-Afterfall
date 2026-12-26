@@ -36,6 +36,11 @@ public class GlobalTodo {
         return INSTANCES.computeIfAbsent(world, key -> new GlobalTodo());
     }
 
+    /** 服务端已停止，释放弱键表内尚未执行的跨区块待办。 */
+    public static void clear() {
+        INSTANCES.clear();
+    }
+
     public void addTodo(BlockPos pos, Consumer<ServerLevel> code) {
         ChunkPos chunkPos = new ChunkPos(pos);
         todoQueues.compute(chunkPos, (key, existing) -> {

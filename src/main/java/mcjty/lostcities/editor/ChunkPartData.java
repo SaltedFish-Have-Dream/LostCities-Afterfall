@@ -39,6 +39,12 @@ public final class ChunkPartData {
     private static final Map<ChunkPos, ChunkPartData> CHUNKS = new MapMaker().weakKeys().makeMap();
     private static final Map<LevelChunk, ChunkPartData> PREVIEWABLE_CHUNKS = new MapMaker().weakKeys().makeMap();
 
+    /** 仅在服务端之间释放编辑索引，避免弱键失效后仍等待下次访问才回收值。 */
+    public static void clear() {
+        CHUNKS.clear();
+        PREVIEWABLE_CHUNKS.clear();
+    }
+
     public enum Mode {
         PART, HARD_AIR_PART, BRIDGE, SUPPORT, SCATTERED_SUPPORT, WATER_LEVEL_PART,
         // 旋转建筑统一使用与世界生成相同的家具朝向规则。

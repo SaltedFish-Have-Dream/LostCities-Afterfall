@@ -18,6 +18,16 @@ public final class ChunkPlanner {
     private ChunkPlanner() {
     }
 
+    /** 获取区块计划表的只读统计，不创建计划。 */
+    public static TimedCache.Snapshot planSnapshot() {
+        return PLANS.snapshot();
+    }
+
+    /** 获取城市等级表的只读统计，不进行高度查询。 */
+    public static TimedCache.Snapshot levelSnapshot() {
+        return CITY_LEVELS.snapshot();
+    }
+
     public static void clear() {
         PLANS.clear();
         CITY_LEVELS.clear();

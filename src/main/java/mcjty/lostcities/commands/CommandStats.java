@@ -4,6 +4,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import mcjty.lostcities.setup.Registration;
 import mcjty.lostcities.varia.Statistics;
+import mcjty.lostcities.varia.TimedCache;
+import mcjty.lostcities.worldgen.CacheStatistics;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -13,7 +15,7 @@ import java.util.Locale;
 
 /** 在命令来源维度查询最近样本，或控制详细采样窗口。 */
 public final class CommandStats {
-    private enum Action { SHOW, START, STOP, RESET }
+    private enum Action { SHOW, START, STOP, RESET, CACHE }
 
     /** 默认查询面向玩家，修改采样窗口需要二级权限。 */
     public static ArgumentBuilder<CommandSourceStack, ?> register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -21,7 +23,7 @@ public final class CommandStats {
         var root = Commands.literal("stats").executes(context -> run(context.getSource(), Action.SHOW));
         for (Action action : Action.values()) {
             if (action == Action.SHOW) continue;
-            // 只允许管理员为当前维度开启、停止或重置采样。
+            // 只有管理员可调整采样或推进当前维度的缓存对照基线。
             root.then(Commands.literal(action.name().toLowerCase(Locale.ROOT))
                     .requires(source -> source.hasPermission(2))
                     .executes(context -> run(context.getSource(), action)));
@@ -35,6 +37,10 @@ public final class CommandStats {
         if (info == null) {
             source.sendFailure(Component.literal("当前维度未配置 Lost Cities。"));
             return 0;
+        }
+        if (action == Action.CACHE) {
+            showCaches(source, info);
+            return 1;
         }
         Statistics stats = info.getFeature().getStatistics();
         switch (action) {
@@ -80,6 +86,30 @@ public final class CommandStats {
             }
         }
         return 1;
+    }
+
+    /** 仅在手动查询时读取堆使用量，不请求 GC，不改变详细计时开关。 */
+    private static void showCaches(CommandSourceStack source, IDimensionInfo info) {
+        CacheStatistics.Report report = info.getFeature().sampleCaches();
+        Runtime runtime = Runtime.getRuntime();
+        long committed = runtime.totalMemory();
+        send(source, "%s  JVM 堆已用 / 已提交 / 上限  %.1f / %.1f / %.1f MiB",
+                info.getType().location(), (committed - runtime.freeMemory()) / 1048576.0,
+                committed / 1048576.0, runtime.maxMemory() / 1048576.0);
+        if (report.first()) {
+            send(source, "已建立本维度基线。再次查询可看净增量。");
+        } else {
+            send(source, "间隔 %.1f 秒，本维度成功生成 %d 次。共享表含其他维度。", report.elapsed() / 1e9, report.successes());
+        }
+        send(source, "表名  条目（净增量）  每万次净增  |  累计清扫次数 / 移除数 / 总毫秒 / 最长毫秒");
+        for (CacheStatistics.Row row : report.rows()) {
+            String change = report.first() ? "" : String.format(Locale.ROOT, "（%+d）", row.delta());
+            String rate = report.successes() == 0 ? "" : String.format(Locale.ROOT, "  %+.1f", row.delta() * 10000.0 / report.successes());
+            TimedCache.Snapshot sweep = row.cleanup();
+            String cleanup = sweep == null ? "" : String.format(Locale.ROOT, "  |  %d / %d / %.3f / %.3f",
+                    sweep.sweeps(), sweep.removed(), sweep.totalNanos() / 1e6, sweep.maxNanos() / 1e6);
+            send(source, "%s  %d%s%s%s", row.label(), row.entries(), change, rate, cleanup);
+        }
     }
 
     /** 两类窗口均以毫秒显示，最近窗口使用精确排序。 */

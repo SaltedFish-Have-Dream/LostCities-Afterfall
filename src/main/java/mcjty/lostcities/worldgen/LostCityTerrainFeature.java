@@ -82,6 +82,7 @@ public class LostCityTerrainFeature {
     private final TimedCache<ChunkCoord, ChunkHeightmap> cachedHeightmaps = new TimedCache<>(Config.CACHE_CLEANUP_SECONDS::get);
     private final ConcurrentMap<ChunkCoord, CompletableFuture<ChunkHeightmap>> pendingHeightmapSamples = new ConcurrentHashMap<>();
     private final Statistics statistics = new Statistics();
+    private final CacheStatistics cacheStatistics = new CacheStatistics();
     private final Map<Block, BlockEntityType<?>> typeCache = new ConcurrentHashMap<>();
 
     /** 建立维度生成器，浮岛内外使用各自的预设决定是否需要地基噪声。 */
@@ -315,6 +316,12 @@ public class LostCityTerrainFeature {
 
     public Statistics getStatistics() {
         return statistics;
+    }
+
+    /** 由命令线程采集当前维度及跨维度的缓存大小，不触碰高度采样路径。 */
+    public CacheStatistics.Report sampleCaches() {
+        return cacheStatistics.sample(provider, statistics.successfulGenerations(),
+                cachedHeightmaps.snapshot(), pendingHeightmapSamples.size());
     }
 
     public RandomSource getRandom() {
