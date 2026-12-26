@@ -50,11 +50,7 @@ public interface ILostCityBuilding extends ILostCityAsset {
      */
     char getFillerBlock();
 
-    /**
-     * The rubble block (from the palette) used to generate debris to adjacent
-     * chunks when this building is destroyed. If this is null getFillerBlock()
-     * should be used
-     */
+    /** 读取数据包中的历史碎石字符，AfterFall 不据此生成碎片。 */
     @Nullable
     Character getRubbleBlock();
 }

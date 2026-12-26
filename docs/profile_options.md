@@ -38,6 +38,17 @@ A primary block can have one straight secondary bridge. Both banks need level-ze
 
 As of `afterfall.25`, profiles no longer expose or export `client.horizon`, `client.fogRed`, `client.fogGreen`, `client.fogBlue`, `client.fogDensity`, `cityspheres.sphereSurfaceVariation`, `cityspheres.outsideSurfaceVariation` or `cityspheres.outsideGroundLevel`. Existing JSON files can contain these unused keys. They have no effect. Configure the outside profile's ground level through its own `lostcity.groundLevel`.
 
+As of `afterfall.26`, generation-time weathering is disabled for **all profiles**. There is no profile switch to enable it. The following 21 options have no default, range or effect now. Existing JSON can contain them. The editor and new profile exports omit them.
+
+| Retired group | Removed keys |
+| --- | --- |
+| `lostcity` | `vineChance`, `randomLeafBlockChance`, `randomLeafBlockThickness`, `rubbleLayer`, `rubbleDirtScale`, `rubbleLeaveScale`, `ruinChance`, `ruinMinlevelPercent`, `ruinMaxlevelPercent` |
+| Entire `explosions` category | `debrisToNearbyChunkFactor`, `explosionsInCitiesOnly`, `explosionChance`, `explosionMinRadius`, `explosionMaxRadius`, `explosionMinHeight`, `explosionMaxHeight`, `miniExplosionChance`, `miniExplosionMinRadius`, `miniExplosionMaxRadius`, `miniExplosionMinHeight`, `miniExplosionMaxHeight` |
+
+The `Damage` page is gone. The built-in `ancient` and `nodamage` names remain selectable with standard city generation. Other presets, including `biosphere` and its outside profile, also keep buildings intact unless the assets themselves specify damage. New chunks no longer receive random blast holes, debris, truncated roofs, rubble, roadside leaf piles or wall vines. Existing blocks and gameplay explosions are unaffected. `avoidFoliage`, park decorations, vegetation placed by parts and cleanup of unsupported boundary vines are independent.
+
+For [asset-based weathering](afterfall_building_placement.md#建筑做旧), use weighted palettes or distinct building and part variants. Existing data-pack fields such as `damaged`, `rubble`, `explosionchance`, `preventruins` and directional vine settings can still be read as metadata. They trigger no generation pass. `ILostChunkInfo` reports zero damage, a ruin level of -1 and an empty explosion collection. `ILostCityProfile.setRuinChance` has no effect. The `PreExplosionEvent` type remains available for linking, but generation no longer posts it. City and outside generation events remain active.
+
 ## AfterFall districts
 
 The district data pack can optionally set [`suburbRedistribution`](afterfall_custom_zones_v2.md#c2) at the top level of its district profile. This number ranges from 0 to 1 and defaults to 0. AfterFall uses 0.85 in both the release and test packs. It redistributes the residential and suburban bands within the existing city footprint.
@@ -68,6 +79,6 @@ For `spheres` and `space` landscapes, `spawnSphere: "<in>"` requires dry, solid 
 
 ## Flooded cities
 
-When the sea is above `groundLevel`, lowering terrain inside a city or along its edge fills the cleared space with `liquidBlock` up to the water surface unless `avoidWater` is enabled. Clearing terrain above roofs and generating ruins also preserve the waterline. The `atlantis` profile sets `seaLevel` to 89, so water reaches Y=89. The default `seaLevel` of -1 uses the world generator's water surface.
+When the sea is above `groundLevel`, lowering terrain inside a city or along its edge fills the cleared space with `liquidBlock` up to the water surface unless `avoidWater` is enabled. Clearing terrain above roofs also preserves the waterline. The `atlantis` profile sets `seaLevel` to 89, so water reaches Y=89. The default `seaLevel` of -1 uses the world generator's water surface.
 
 In newly generated flooded cities, clearing space for an elevated building starts at its lowest floor. The foundation between the waterline and that floor stays in place. In normal terrain the exterior border extends at least to the waterline even along a steep shore. Existing chunks keep their saved blocks.

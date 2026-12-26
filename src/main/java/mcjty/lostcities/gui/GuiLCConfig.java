@@ -39,7 +39,7 @@ public class GuiLCConfig extends Screen {
     private String curpage;
     private int y;
 
-    private static final List<String> MODES = List.of("Cities", "Buildings", "Damage", "Transport", "Various", "All");
+    private static final List<String> MODES = List.of("Cities", "Buildings", "Transport", "Various", "All");
     private String mode = MODES.get(0);
 
     private long seed = 3439249320423L;
@@ -84,6 +84,7 @@ public class GuiLCConfig extends Screen {
         elements.forEach(GuiElement::tick);
     }
 
+    /** 初始化仍可编辑的配置页和预览控件。 */
     @Override
     protected void init() {
         super.init();
@@ -115,7 +116,6 @@ public class GuiLCConfig extends Screen {
 
         initCities(110);
         initBuildings(110);
-        initDamage(70);
         initTransport(110);
         initVarious(110);
         profileConfigElement = new ProfileConfigElement(this, "All", this.width, this.height);
@@ -157,42 +157,15 @@ public class GuiLCConfig extends Screen {
         y += YOFFSET;
     }
 
+    /** 注册杂项生成、维度和编辑选项。 */
     private void initVarious(int left) {
         start("Various");
         addBool(left, "lostcity.generateSpawners").label("Spawners:"); nl();
         addBool(left, "lostcity.generateLighting").label("Lighting:"); nl();
         addBool(left, "lostcity.generateLoot").label("Loot:"); nl();
-        addFloat(left, "lostcity.vineChance").label("Vines:"); nl();
-        addFloat(left, "lostcity.randomLeafBlockChance").label("Leafs:"); nl();
         nl();
         addBool(left, "lostcity.generateNether").label("Nether:"); nl();
         addBool(left, "lostcity.editMode").label("Edit mode:");
-    }
-
-    private void initDamage(int left) {
-        start("Damage");
-        addBool(left, "lostcity.rubbleLayer").label("Rubble:"); nl();
-
-        addFloat(left, "lostcity.ruinChance").label("Ruins:").prefix("%");
-        addFloat(left + 80, "lostcity.ruinMinlevelPercent").prefix("-");
-        addFloat(left + 140, "lostcity.ruinMaxlevelPercent").prefix("+");
-        nl();
-
-        addFloat(left, "explosions.explosionChance").label("Explosion:").prefix("%");
-        addInt(left + 80, "explosions.explosionMinRadius").prefix("-");
-        addInt(left + 140, "explosions.explosionMaxRadius").prefix("+");
-        nl();
-        addInt(left + 80, "explosions.explosionMinHeight").label("Height:");
-        addInt(left + 140, "explosions.explosionMaxHeight");
-        nl();
-
-        addFloat(left, "explosions.miniExplosionChance").label("Min/exp:").prefix("%");
-        addInt(left + 80, "explosions.miniExplosionMinRadius").prefix("-");
-        addInt(left + 140, "explosions.miniExplosionMaxRadius").prefix("+");
-        nl();
-        addInt(left + 80, "explosions.miniExplosionMinHeight").label("Height:");
-        addInt(left + 140, "explosions.miniExplosionMaxHeight");
-        nl();
     }
 
     private void initBuildings(int left) {
@@ -321,17 +294,17 @@ public class GuiLCConfig extends Screen {
         return new ConfigUpdateResult(true, definition.get(), null);
     }
 
+    /** 先绘制当前配置项，再按页面选择对应的预览。 */
     private void renderExtra(GuiGraphics graphics) {
         graphics.drawString(font, "Profile:", 10, 16, 0xffffffff);
         elements.forEach(el -> el.render(graphics));
 
+        // 未选择预设时无需绘制地图或建筑。
         localSetup.get().ifPresent(profile -> {
             if ("Cities".equals(mode)) {
                 renderPreviewMap(graphics, profile, false);
             } else if ("Buildings".equals(mode)) {
-                renderPreviewCity(graphics, profile, false);
-            } else if ("Damage".equals(mode)) {
-                renderPreviewCity(graphics, profile, true);
+                renderPreviewCity(graphics, profile);
             } else if ("Transport".equals(mode)) {
                 renderPreviewTransports(graphics, profile);
             }
@@ -371,7 +344,8 @@ public class GuiLCConfig extends Screen {
         }
     }
 
-    private void renderPreviewCity(GuiGraphics graphics, LostCityProfile profile, boolean showDamage) {
+    /** 预览建筑高度、楼层和地下室。 */
+    private void renderPreviewCity(GuiGraphics graphics, LostCityProfile profile) {
         int base = 50 + 120;
         int leftRender = this.width - 157;
         graphics.fill(leftRender, 50, leftRender + 150, base, 0xff0099bb);
@@ -413,43 +387,6 @@ public class GuiLCConfig extends Screen {
                 int fb = profile.BUILDING_MINCELLARS + ((maxcellars <= 0) ? 0 : rand.nextInt(maxcellars + 1));
                 for (int i = 0; i < fb; i++) {
                     graphics.fill(leftRender + dimHor * x, base + i * dimVer, leftRender + dimHor * x + dimHor - 1, base + i * dimVer + dimVer - 1, 0xff333333);
-                }
-            }
-        }
-
-//        profile.EXPLOSION_CHANCE
-        if (showDamage) {
-            float horFactor = 1.0f * dimHor / 16.0f;
-            float verFactor = 1.0f * dimVer / 6.0f;
-            int cx = leftRender + 75;
-            int cz = (int) (base - (profile.EXPLOSION_MINHEIGHT-65) * verFactor);
-            Random rnd = new Random(333);
-            int explosionRadius = profile.EXPLOSION_MAXRADIUS;
-            for (int x = (int) (cx - explosionRadius * horFactor); x <= cx + explosionRadius * horFactor; x++) {
-                for (int z = (int) (cz - explosionRadius * verFactor); z <= cz + explosionRadius * verFactor; z++) {
-                    double sqdist = (cx - x) * (cx - x) / horFactor / horFactor + (cz - z) * (cz - z) / verFactor / verFactor;
-                    double dist = Math.sqrt(sqdist);
-                    if (dist < explosionRadius - 3) {
-                        double damage = 3.0f * (explosionRadius - dist) / explosionRadius;
-                        if (rnd.nextFloat() < damage) {
-                            graphics.fill(x, z, x + 1, z + 1, 0x66ff0000);
-                        }
-                    }
-                }
-            }
-            cx = leftRender + 35;
-            cz = (int) (base - (profile.MINI_EXPLOSION_MINHEIGHT-65) * verFactor);
-            explosionRadius = profile.MINI_EXPLOSION_MAXRADIUS;
-            for (int x = (int) (cx - explosionRadius * horFactor); x <= cx + explosionRadius * horFactor; x++) {
-                for (int z = (int) (cz - explosionRadius * verFactor); z <= cz + explosionRadius * verFactor; z++) {
-                    double sqdist = (cx - x) * (cx - x) / horFactor / horFactor + (cz - z) * (cz - z) / verFactor / verFactor;
-                    double dist = Math.sqrt(sqdist);
-                    if (dist < explosionRadius - 3) {
-                        double damage = 3.0f * (explosionRadius - dist) / explosionRadius;
-                        if (rnd.nextFloat() < damage) {
-                            graphics.fill(x, z, x + 1, z + 1, 0x66ff0000);
-                        }
-                    }
                 }
             }
         }

@@ -10,6 +10,7 @@ Developer documentation:
 - [City generation](https://mcjty.eu/docs/mods/lost-cities/city_generation)
 - [AfterFall V5 局部迁移、V5.1.1 小片区分级降密与同种子对照](docs/afterfall_city_planning_v5.md)
 - [AfterFall V5.2 前的世界生成架构重构规划与验收方案](docs/afterfall_architecture_refactor.md)
+- [AfterFall 定版后的性能优化计划与测量基线](docs/afterfall_performance_plan.md)
 - [AfterFall V1.2.1 建筑临街、主入口定位与多区块旋转](docs/afterfall_building_placement.md)
 - [郊区住宅方向性间距与社区绿地规划（设计草案）](docs/afterfall_residential_spacing_plan.md)
 - [郊区住宅原生独立性与社区绿地（试验方案）](docs/afterfall_residential_loneliness.md)

@@ -4,6 +4,7 @@ public interface ILostCityCityStyle extends ILostCityAsset {
 
     String getStyle();
 
+    /** 读取数据包中的历史属性，AfterFall 不据此生成爆炸。 */
     Float getExplosionChance();
 
     int getStreetWidth();
@@ -57,9 +58,7 @@ public interface ILostCityCityStyle extends ILostCityAsset {
      */
     Character getGrassBlock();
 
-    /**
-     * If this returns null it will be the default minecraft:iron_bars
-     */
+    /** 资源中的铁栏杆字符，仅保留数据查询，不再用于自动破坏。 */
     Character getIronbarsBlock();
 
     /**
@@ -67,8 +66,6 @@ public interface ILostCityCityStyle extends ILostCityAsset {
      */
     Character getGlowstoneBlock();
 
-    /**
-     * If this returns null it will be the default random leaves
-     */
+    /** 资源中的树叶字符，仅保留数据查询，不再用于自动堆放树叶。 */
     Character getLeavesBlock();
 }

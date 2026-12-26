@@ -16,7 +16,6 @@ import net.minecraftforge.registries.ForgeRegistries;
 public class LostCityProfile implements ILostCityProfile {
 
     public static final String CATEGORY_LOSTCITY = "lostcity";
-    public static final String CATEGORY_EXPLOSIONS = "explosions";
     public static final String CATEGORY_CITIES = "cities";
     public static final String CATEGORY_CITY_SPHERES = "cityspheres";
     public static final int MIN_RAILWAY_SPACING = 4;
@@ -26,14 +25,12 @@ public class LostCityProfile implements ILostCityProfile {
     private final String name;
     private final boolean isPublic;
 
-    private String description = "Default generation, common cities, explosions";
+    private String description = "Default generation, common cities";
     private String extraDescription = "";
     private String warning = "";
     private String worldStyle = "standard";
     private String iconFile = "";
     private ResourceLocation icon;
-
-    public int DEBRIS_TO_NEARBYCHUNK_FACTOR = 200;
 
     private String LIQUID_BLOCK = "minecraft:water";
     private BlockState liquidBlock = null;
@@ -41,20 +38,9 @@ public class LostCityProfile implements ILostCityProfile {
     private String BASE_BLOCK = "minecraft:stone";
     private BlockState baseBlock = null;
 
-    public float VINE_CHANCE = 0.009f;
-    public float CHANCE_OF_RANDOM_LEAFBLOCKS = .1f;
-    public int THICKNESS_OF_RANDOM_LEAFBLOCKS = 2;
     public boolean AVOID_FOLIAGE = false;
 
     public float SCATTERED_CHANCE_MULTIPLIER = 1.0f;
-
-    public boolean RUBBLELAYER = true;
-    public float RUBBLE_DIRT_SCALE = 3.0f;
-    public float RUBBLE_LEAVE_SCALE = 6.0f;
-
-    public float RUIN_CHANCE = 0.05f;
-    public float RUIN_MINLEVEL_PERCENT = 0.8f;
-    public float RUIN_MAXLEVEL_PERCENT = 1.0f;
 
     public int GROUNDLEVEL = 71;
     public int SEALEVEL = -1;   // If -1 just use default
@@ -90,8 +76,6 @@ public class LostCityProfile implements ILostCityProfile {
     public int RAILWAY_SPACING_NORTH_SOUTH = DEFAULT_RAILWAY_SPACING;
     public int RAILWAY_SPACING_EAST_WEST = DEFAULT_RAILWAY_SPACING;
 
-    public boolean EXPLOSIONS_IN_CITIES_ONLY = true;
-
     public boolean EDITMODE = false;
 
     public boolean GENERATE_NETHER = false;
@@ -99,18 +83,6 @@ public class LostCityProfile implements ILostCityProfile {
     public boolean GENERATE_LOOT = true;
     public boolean GENERATE_LIGHTING = false;
     public boolean AVOID_WATER = false;
-
-    public float EXPLOSION_CHANCE = .002f;
-    public int EXPLOSION_MINRADIUS = 15;
-    public int EXPLOSION_MAXRADIUS = 35;
-    public int EXPLOSION_MINHEIGHT = 75;
-    public int EXPLOSION_MAXHEIGHT = 90;
-
-    public float MINI_EXPLOSION_CHANCE = .03f;
-    public int MINI_EXPLOSION_MINRADIUS = 5;
-    public int MINI_EXPLOSION_MAXRADIUS = 12;
-    public int MINI_EXPLOSION_MINHEIGHT = 60;
-    public int MINI_EXPLOSION_MAXHEIGHT = 100;
 
     public double CITY_CHANCE = .01;    // If this is -1 we use perlin noise for rarity
     public int CITY_MINRADIUS = 50;     // Only used for cityChance type
@@ -282,12 +254,10 @@ public class LostCityProfile implements ILostCityProfile {
     /** 读取预设参数并校验用户选择的生成模式。 */
     public void init(Configuration cfg) {
         cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_LOSTCITY, "Settings related to the Lost City for the " + name + " profile");
-        cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_EXPLOSIONS, "Settings related to explosions and damage for the " + name + " profile");
         cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_CITIES, "Settings related to city generation for the " + name + " profile");
         cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_CITY_SPHERES, "Settings related to city sphere generation for the " + name + " profile");
 
         initLostcity(cfg);
-        initExplosions(cfg);
         initCities(cfg);
         initCitySpheres(cfg);
     }
@@ -345,10 +315,6 @@ public class LostCityProfile implements ILostCityProfile {
         TERRAIN_FIX_UPPER_MIN_OFFSET = cfg.getInt("terrainFixUpperMinOffset", LostCityProfile.CATEGORY_LOSTCITY, TERRAIN_FIX_UPPER_MIN_OFFSET, -40, 40, "To fix terrain adjacent to cities, this is the minimum offset (relative to city base level) for the upper mesh used to potentially lower the terrain");
         TERRAIN_FIX_UPPER_MAX_OFFSET = cfg.getInt("terrainFixUpperMaxOffset", LostCityProfile.CATEGORY_LOSTCITY, TERRAIN_FIX_UPPER_MAX_OFFSET, -40, 40, "To fix terrain adjacent to cities, this is the maximum offset (relative to city base level) for the upper mesh used to potentially lower the terrain");
 
-        VINE_CHANCE = cfg.getFloat("vineChance", LostCityProfile.CATEGORY_LOSTCITY, VINE_CHANCE, 0.0f, 1.0f, "The chance that a block on the outside of a building will be covered with a vine");
-        CHANCE_OF_RANDOM_LEAFBLOCKS = cfg.getFloat("randomLeafBlockChance", LostCityProfile.CATEGORY_LOSTCITY, CHANCE_OF_RANDOM_LEAFBLOCKS, 0.0f, 1.0f, "Chance that leafblocks will be generated at the border of a building and a street");
-        THICKNESS_OF_RANDOM_LEAFBLOCKS = cfg.getInt("randomLeafBlockThickness", LostCityProfile.CATEGORY_LOSTCITY, THICKNESS_OF_RANDOM_LEAFBLOCKS, 1, 8,
-                "Frequency of leafblocks as seen from the sides of buildings");
         AVOID_FOLIAGE = cfg.getBoolean("avoidFoliage", LostCityProfile.CATEGORY_LOSTCITY, AVOID_FOLIAGE,
                 "If this is true then parks will have no foliage (trees and flowers currently)");
 
@@ -363,20 +329,6 @@ public class LostCityProfile implements ILostCityProfile {
         if (LANDSCAPE_TYPE == null) {
             throw new RuntimeException("Bad landscape type: " + type + "!");
         }
-
-        RUBBLELAYER = cfg.getBoolean("rubbleLayer", LostCityProfile.CATEGORY_LOSTCITY, RUBBLELAYER,
-                "If this is true an alternative way to generate dirt/stone/sand + leave blocks is used that makes the city appear more overgrown");
-        RUBBLE_DIRT_SCALE = cfg.getFloat("rubbleDirtScale", LostCityProfile.CATEGORY_LOSTCITY, RUBBLE_DIRT_SCALE, 0.0f, 100.0f,
-                "The scale of the dirt layer. Smaller values make the layer larger. Use 0 to disable");
-        RUBBLE_LEAVE_SCALE = cfg.getFloat("rubbleLeaveScale", LostCityProfile.CATEGORY_LOSTCITY, RUBBLE_LEAVE_SCALE, 0.0f, 100.0f,
-                "The scale of the leave layer. Smaller values make the layer larger. Use 0 to disable");
-
-        RUIN_CHANCE = cfg.getFloat("ruinChance", LostCityProfile.CATEGORY_LOSTCITY, RUIN_CHANCE, 0.0f, 1.0f,
-                "This gives the chance that a building is ruined");
-        RUIN_MINLEVEL_PERCENT = cfg.getFloat("ruinMinlevelPercent", LostCityProfile.CATEGORY_LOSTCITY, RUIN_MINLEVEL_PERCENT, 0.0f, 1.0f,
-                "If a building is ruined this indicates the minimum start height for the ruin destruction layer");
-        RUIN_MAXLEVEL_PERCENT = cfg.getFloat("ruinMaxlevelPercent", LostCityProfile.CATEGORY_LOSTCITY, RUIN_MAXLEVEL_PERCENT, 0.0f, 1.0f,
-                "If a building is ruined this indicates the maximum start height for the ruin destruction layer");
 
         GROUNDLEVEL = cfg.getInt("groundLevel", LostCityProfile.CATEGORY_LOSTCITY, GROUNDLEVEL, 2, 256, "Ground level");
         SEALEVEL = cfg.getInt("seaLevel", LostCityProfile.CATEGORY_LOSTCITY, SEALEVEL, -1, 256, "Sea level (-1 is default)");
@@ -650,25 +602,6 @@ public class LostCityProfile implements ILostCityProfile {
                 "Terrain correction offset that is used for chunks adjacent to city chunks that are in ocean biomes");
     }
 
-    private void initExplosions(Configuration cfg) {
-        DEBRIS_TO_NEARBYCHUNK_FACTOR = cfg.getInt("debrisToNearbyChunkFactor", LostCityProfile.CATEGORY_EXPLOSIONS, DEBRIS_TO_NEARBYCHUNK_FACTOR, 1, 10000, "A factor that determines how much debris will overflow from nearby damaged chunks. Bigger numbers mean less debris");
-
-        EXPLOSION_CHANCE = cfg.getFloat("explosionChance", LostCityProfile.CATEGORY_EXPLOSIONS, EXPLOSION_CHANCE, 0.0f, 1.0f, "The chance that a chunk will contain an explosion");
-        EXPLOSION_MINRADIUS = cfg.getInt("explosionMinRadius", LostCityProfile.CATEGORY_EXPLOSIONS, EXPLOSION_MINRADIUS, 1, 1000, "The minimum radius of an explosion");
-        EXPLOSION_MAXRADIUS = cfg.getInt("explosionMaxRadius", LostCityProfile.CATEGORY_EXPLOSIONS, EXPLOSION_MAXRADIUS, 1, 3000, "The maximum radius of an explosion");
-        EXPLOSION_MINHEIGHT = cfg.getInt("explosionMinHeight", LostCityProfile.CATEGORY_EXPLOSIONS, EXPLOSION_MINHEIGHT, 1, 256, "The minimum height of an explosion");
-        EXPLOSION_MAXHEIGHT = cfg.getInt("explosionMaxHeight", LostCityProfile.CATEGORY_EXPLOSIONS, EXPLOSION_MAXHEIGHT, 1, 256, "The maximum height of an explosion");
-
-        MINI_EXPLOSION_CHANCE = cfg.getFloat("miniExplosionChance", LostCityProfile.CATEGORY_EXPLOSIONS, MINI_EXPLOSION_CHANCE, 0.0f, 1.0f, "The chance that a chunk will contain a mini explosion");
-        MINI_EXPLOSION_MINRADIUS = cfg.getInt("miniExplosionMinRadius", LostCityProfile.CATEGORY_EXPLOSIONS, MINI_EXPLOSION_MINRADIUS, 1, 1000, "The minimum radius of a mini explosion");
-        MINI_EXPLOSION_MAXRADIUS = cfg.getInt("miniExplosionMaxRadius", LostCityProfile.CATEGORY_EXPLOSIONS, MINI_EXPLOSION_MAXRADIUS, 1, 3000, "The maximum radius of a mini explosion");
-        MINI_EXPLOSION_MINHEIGHT = cfg.getInt("miniExplosionMinHeight", LostCityProfile.CATEGORY_EXPLOSIONS, MINI_EXPLOSION_MINHEIGHT, 1, 256, "The minimum height of a mini explosion");
-        MINI_EXPLOSION_MAXHEIGHT = cfg.getInt("miniExplosionMaxHeight", LostCityProfile.CATEGORY_EXPLOSIONS, MINI_EXPLOSION_MAXHEIGHT, 1, 256, "The maximum height of a mini explosion");
-
-        EXPLOSIONS_IN_CITIES_ONLY = cfg.getBoolean("explosionsInCitiesOnly", LostCityProfile.CATEGORY_EXPLOSIONS, EXPLOSIONS_IN_CITIES_ONLY,
-                "If this is true the center of an explosion can only be in a city (the blast can still affect non-city chunks)");
-    }
-
     public String getName() {
         return name;
     }
@@ -712,11 +645,9 @@ public class LostCityProfile implements ILostCityProfile {
         this.CITY_CHANCE = chance;
     }
 
+    /** 兼容旧 API，生成器不再截断建筑。 */
     @Override
     public void setRuinChance(float chance, float minPercent, float maxPercent) {
-        this.RUIN_CHANCE = chance;
-        this.RUIN_MINLEVEL_PERCENT = minPercent;
-        this.RUIN_MAXLEVEL_PERCENT = maxPercent;
     }
 
     @Override

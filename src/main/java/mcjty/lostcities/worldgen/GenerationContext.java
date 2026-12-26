@@ -88,30 +88,6 @@ public final class GenerationContext {
         this.driver = new ChunkDriver.Editing(partTracker);
     }
 
-    double[] rubbleBuffer() {
-        return buffers.rubble;
-    }
-
-    void setRubbleBuffer(double[] rubble) {
-        buffers.rubble = rubble;
-    }
-
-    double[] leavesBuffer() {
-        return buffers.leaves;
-    }
-
-    void setLeavesBuffer(double[] leaves) {
-        buffers.leaves = leaves;
-    }
-
-    double[] ruinBuffer() {
-        return buffers.ruin;
-    }
-
-    void setRuinBuffer(double[] ruin) {
-        buffers.ruin = ruin;
-    }
-
     double[] bottomLayerBuffer() {
         return buffers.bottomLayer;
     }
@@ -164,9 +140,6 @@ public final class GenerationContext {
     }
 
     private static final class ScratchBuffers {
-        private double[] rubble = new double[256];
-        private double[] leaves = new double[256];
-        private double[] ruin = new double[256];
         private double[] bottomLayer = new double[256];
         private final RandomSource random = new LegacyRandomSource(0L);
         private final ChunkDriver driver = new ChunkDriver();

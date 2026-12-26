@@ -180,7 +180,6 @@ public class CommandDebug implements Command<CommandSourceStack> {
                 System.out.println(details);
                 context.getSource().sendSystemMessage(Component.literal(details));
             }
-            System.out.println("ruinHeight = " + info.ruinHeight);
             System.out.println("tunnel0 = " + info.isTunnel(0));
             System.out.println("tunnel1 = " + info.isTunnel(1));
             System.out.println("getHighwayXLevel() = " + info.getHighwayXLevel());
@@ -207,9 +206,6 @@ public class CommandDebug implements Command<CommandSourceStack> {
             System.out.println("sphere.cityCenter = " + sphere.getCenter());
             System.out.println("sphere.isEnabled() = " + sphere.isEnabled());
             System.out.println("sphere.radius = " + sphere.getRadius());
-
-            int explosions = info.getExplosions().size();
-            System.out.println("explosions = " + explosions);
 
             ChunkHeightmap heightmap = dimInfo.getFeature().getHeightmap(info.coord, (WorldGenLevel) player.level());
             System.out.println("Chunk height (heightmap): " + heightmap.getHeight());

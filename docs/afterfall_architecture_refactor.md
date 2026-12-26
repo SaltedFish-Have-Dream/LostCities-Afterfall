@@ -25,7 +25,7 @@
 
 ### 2.1 城市查询会经过同一批类多次
 
-当前一次分区请求可以从 [DistrictPlanner.rawZone](../src/main/java/mcjty/lostcities/worldgen/district/DistrictPlanner.java#L194) 进入 [BuildingInfo.isCityRaw](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L554)，再经 [City.getCityFactor](../src/main/java/mcjty/lostcities/worldgen/lost/City.java#L351) 回到分区器。启用园区时，[SpecialPlanner.resolve](../src/main/java/mcjty/lostcities/worldgen/district/SpecialPlanner.java#L227) 先读普通城市因子，后者又读取分区器的几何样本。
+当前一次分区请求可以从 [DistrictPlanner.rawZone](../src/main/java/mcjty/lostcities/worldgen/district/DistrictPlanner.java#L194) 进入 [BuildingInfo.isCityRaw](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L527)，再经 [City.getCityFactor](../src/main/java/mcjty/lostcities/worldgen/lost/City.java#L351) 回到分区器。启用园区时，[SpecialPlanner.resolve](../src/main/java/mcjty/lostcities/worldgen/district/SpecialPlanner.java#L227) 先读普通城市因子，后者又读取分区器的几何样本。
 
 这条路径目前能结束，因为几何样本只向中心枚举和原始统计取数。若未来用最终分区或道路连通性计算扩张成本，就可能重新进入尚未完成的区块规划。风险来自调用方向，现有源码不足以证明已发生死锁。
 
@@ -47,7 +47,7 @@
 
 [DefaultDimensionInfo](../src/main/java/mcjty/lostcities/worldgen/DefaultDimensionInfo.java#L62) 已拥有分区、路网、高速规划器。区块计划、风格、群系、铁路、部分建筑决策仍由各类静态持有。[ChunkCoord](../src/main/java/mcjty/lostcities/varia/ChunkCoord.java) 只含维度键和坐标。同名维度跨世界切换时，旧静态数据的隔离依靠清理时机。
 
-[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L204) 在服务端启动和停止时清理多项静态状态。[LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L217) 在另一条生命周期路径关闭维度服务和重置资源。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L273) 也调用了多项静态清理。这些入口需要分别核对，不能假定一次清理覆盖所有任务。现阶段只确认了所有权分散及部分表没有容量上限，尚无堆分析证据证明存在内存泄漏。
+[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L204) 在服务端启动和停止时清理多项静态状态。[LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L217) 在另一条生命周期路径关闭维度服务和重置资源。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L246) 也调用了多项静态清理。这些入口需要分别核对，不能假定一次清理覆盖所有任务。现阶段只确认了所有权分散及部分表没有容量上限，尚无堆分析证据证明存在内存泄漏。
 
 ## 3. 目标调用关系
 
@@ -96,16 +96,16 @@ flowchart TD
 | [StreetFrontage](../src/main/java/mcjty/lostcities/worldgen/lost/StreetFrontage.java) 与单体 | 道路预览、城市等级、已决定的相邻组合楼占地 | 相邻单体的最终建筑信息 |
 | 建筑实例、桥梁、走廊 | 本块特征、邻居低阶段信息、已有整栋根区块 | 子块向根请求时，根再次请求该子块的最终实例 |
 
-将 [RoadLand 和 resolveRoad](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L626) 移到 `worldgen/street/` 的查询入口。保留原始道路、选址前道路预览、占地后的有效道路三个明确用途。V4.5 中原始道路为 `NONE` 的地块仍可能产生支路。`BLOCK_ALL`、临街、调试和地图须继续看到修复结果。桥梁回退完成后才生成支路，不扩大土地采样预算，不补足支路比例。
+将 [RoadLand 和 resolveRoad](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L637) 移到 `worldgen/street/` 的查询入口。保留原始道路、选址前道路预览、占地后的有效道路三个明确用途。V4.5 中原始道路为 `NONE` 的地块仍可能产生支路。`BLOCK_ALL`、临街、调试和地图须继续看到修复结果。桥梁回退完成后才生成支路，不扩大土地采样预算，不补足支路比例。
 
 [MultiFrontage](../src/main/java/mcjty/lostcities/worldgen/lost/MultiFrontage.java#L32) 只能读取组合楼选址前可确定的受保护路面。单体临街则需排除被相邻组合楼占用的路面。将二者合并成一个无条件读取最终占地的函数会带来跨网格递归风险。
 
 ### 3.3 建筑和写入边界
 
 - 先从 `BuildingInfo.computeChunkCharacteristics` 提取单体选择与朝向，再提取区块特征协调。保留 `BuildingInfo` 原有入口转发，等命令、地图、API 和生成调用点迁完再删除内部转发。不要把同一批静态方法整体搬到另一个大类。
-- 保留 [CharacteristicsEvent](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L503) 的可修改对象、触发位置及事后校验。监听器替换建筑后应清除失效的朝向。允许缓存的结果才经 `Staged` 发布，结构未知时沿用现有重算语义。
+- 保留 [CharacteristicsEvent](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L477) 的可修改对象、触发位置及事后校验。监听器替换建筑后应清除失效的朝向。允许缓存的结果才经 `Staged` 发布，结构未知时沿用现有重算语义。
 - 组合楼的物理西北角用于占地，模板 `(0,0)` 经旋转后的区块负责共享楼层和调色板。保留组合楼预留、重试次数、单体临街抽签、邻居独立性判断顺序及 V5.1.1 的住宅权重与孤立片区禁入规则。
-- [LostCityTerrainFeature.generate](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L281) 继续持有写入顺序。保留生成上下文、城市前后事件、铁路、火把、爆炸事件、实际写块、驱动器恢复、区块修复和编辑记录的先后关系。暂不引入区块内部并行写入。
+- [LostCityTerrainFeature.generate](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L210) 继续持有写入顺序。保留生成上下文、城市前后事件、铁路、火把、实际写块、驱动器恢复、区块修复和编辑记录的先后关系。`afterfall.26` 已[移除原生做旧和爆炸阶段](afterfall_performance_plan.md#p2-退役原生做旧与爆炸)。暂不引入区块内部并行写入。
 
 ## 4. 缓存、并发和世界生命周期
 
@@ -118,8 +118,8 @@ flowchart TD
 | [中心网格与迁移](../src/main/java/mcjty/lostcities/worldgen/district/LocalCityCenters.java#L40) 各 2,048，几何和降级决定各 16,384，园区网格 4,096、结果 16,384 | 已按维度有界，保持容量和懒计算。只增加按需统计 | 淘汰后原址、新址、等权裁决、碎片结果逐格一致 |
 | [原始道路布局](../src/main/java/mcjty/lostcities/worldgen/street/HierarchicalStreetPlanner.java#L40) 4,096 槽、[内街快照](../src/main/java/mcjty/lostcities/worldgen/street/StreetAccess.java#L44) 1,024 槽 | 保留按完整坐标核对和原子发布。槽冲突只会引发重算 | 不改成全局锁或每区块一份道路图。跨街区和桥头复查 |
 | `ChunkPlanner`、`City` 风格、`BiomeInfo`、`MultiChunk` 等静态定时缓存 | 按维度迁移，先保持各自键、有效期与使用中保护。清除全局预览重置依赖 | 活跃计划不可被换掉。不要在同一批同时更改键、失效策略和随机数 |
-| [基础高度与在途采样](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L869) 已属于地形生成器 | 保留同一采样格并发请求合并和异常清理。将规划用原始高度与本次写入用的地形修整结果分开传递 | 某些模式仍会[写回高度](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L698)。先保留现行模式行为，V5.2 只读取稳定原始高度 |
-| [铁路](../src/main/java/mcjty/lostcities/worldgen/lost/Railway.java#L334) 按区块静态缓存，含无铁路结果 | 优先迁移所有权。在确认无写回的路径上试验限容，先量化命中与保留量 | `BLOCK_RAILWAY` 会由 [建筑碰撞处理](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1167) 写回 `NOTHING`。直接淘汰可能让铁路重新出现 |
+| [基础高度与在途采样](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L702) 已属于地形生成器 | 保留同一采样格并发请求合并和异常清理。将规划用原始高度与本次写入用的地形修整结果分开传递 | 某些模式仍会[写回高度](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L531)。先保留现行模式行为，V5.2 只读取稳定原始高度 |
+| [铁路](../src/main/java/mcjty/lostcities/worldgen/lost/Railway.java#L334) 按区块静态缓存，含无铁路结果 | 优先迁移所有权。在确认无写回的路径上试验限容，先量化命中与保留量 | `BLOCK_RAILWAY` 会由 [建筑碰撞处理](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1137) 写回 `NOTHING`。直接淘汰可能让铁路重新出现 |
 | [散落建筑](../src/main/java/mcjty/lostcities/worldgen/gen/Scattered.java#L38) 按维度、种子、区域保存计划，包含无效结果 | 先隔离到维度。记录正负命中、区域数和构造开销，确认只依赖稳定输入后再限容 | 计算会读楼栋和高度。部分区域重新抽签可造成跨区块建筑断裂 |
 | [结构避让](../src/main/java/mcjty/lostcities/worldgen/lost/StructureAvoidance.java#L71) 按整栋占地共享决定 | 维度内保留整栋一致决定，首轮不增加容量淘汰。单块未知结果继续走 `Staged` | 整栋检查会跳过当前区域中不可读的结构引用，和单块 `UNKNOWN` 处理不同。另一子块重算时可见范围可能不同 |
 | [城际高速](../src/main/java/mcjty/lostcities/worldgen/highway/HighwayPlanningService.java) 的在途任务、[规划器](../src/main/java/mcjty/lostcities/worldgen/highway/IntercityHighwayPlanner.java) 的有界结果、[枢纽存档](../src/main/java/mcjty/lostcities/worldgen/LostCityHighwayData.java) | 分开统计。保留任务合并、结果复用、维度签名和空枢纽的持久化 | 在途任务不能当作普通条目移除。持久化数据随探索增长应单独记录，不能用清缓存的方式删除 |
@@ -150,7 +150,7 @@ flowchart TD
 | `ADAPTIVE_GRID_V4_5` | 保留 AfterFall 当前主线、五区块净宽下限、短桥与支路修整、太空与球形例外 |
 | V3、V3.2、V4、V4.1、V4.2、V4.2.1、V4.3、V4.4、V4.4.1、V4.4.2 | 清理 10 个实验入口和仅服务这些入口的算法分支。被 V4.5 继承的行为继续保留 |
 
-[LostCityProfile](../src/main/java/mcjty/lostcities/config/LostCityProfile.java#L422) 直接使用枚举生成可选值。预设里的退役值会报出预设名、字段、实际值和三种可选模式。[StreetPlannerSettings](../src/main/java/mcjty/lostcities/worldgen/street/StreetPlannerSettings.java#L78) 统一生成 V1 和 V4.5 的有效参数。预览和新维度沿用现有选择路径，高速仍独立。[已存维度](../src/main/java/mcjty/lostcities/worldgen/LostCityWorldGenData.java#L53) 中无法识别的值沿用原有的报错和 `LEGACY` 回退，不迁移旧布局。
+[LostCityProfile](../src/main/java/mcjty/lostcities/config/LostCityProfile.java#L374) 直接使用枚举生成可选值。预设里的退役值会报出预设名、字段、实际值和三种可选模式。[StreetPlannerSettings](../src/main/java/mcjty/lostcities/worldgen/street/StreetPlannerSettings.java#L78) 统一生成 V1 和 V4.5 的有效参数。预览和新维度沿用现有选择路径，高速仍独立。[已存维度](../src/main/java/mcjty/lostcities/worldgen/LostCityWorldGenData.java#L53) 中无法识别的值沿用原有的报错和 `LEGACY` 回退，不迁移旧布局。
 
 `af_city` 配置净宽 4，经 V4.5 下限处理后为 5。次干道短桥最大长度为 5，组合楼道路冲突策略为 `BLOCK_ALL`。见[路网记录第 19 节](afterfall_roads_v4.md)的同种子离线对照。实景还需关注预览、重启、桥头以及组合楼允许覆盖次要道路时的表现。
 
@@ -208,7 +208,7 @@ flowchart TD
 
 | 可独立推进的项目 | 难度 / 风险 | 额外人日 | 何时值得做 |
 | --- | --- | ---: | --- |
-| 地形生成类进一步分拆 | 高 / 高 | 3～5 | 需要改写地形、建筑写入或废墟生成前，按原调用顺序提取生成器，逐项核对事件和方块 |
+| 地形生成类进一步分拆 | 高 / 高 | 3～5 | 需要改写地形、建筑写入或区块修复前，按原调用顺序提取生成器，逐项核对事件和方块 |
 | 结构避让、散落建筑及铁路写回的长期决策管理 | 高 / 高 | 3～6 | 长时间录制确认保留量值得治理，或发现重启与加载顺序差异。先证明整栋、整区域可重复求值 |
 | 独立 API 依赖修正 | 中 / 中 | 1～3 | 对外发布 API 或其他自研模组接入前。涉及消费者迁移时重新估算 |
 | 固定构建输入与补齐配置索引 | 低 / 低 | 1～2 | 多人协作或切换构建机时，检查离线构建与发布包内容 |
@@ -281,6 +281,7 @@ flowchart TD
 
 ## 9. 相关资料
 
+- [功能定版后的性能优化计划与测量基线](afterfall_performance_plan.md)
 - [V5 选址、碎片治理及既有同种子数据](afterfall_city_planning_v5.md)
 - [路网与生成线程约束](development.md#parallel-world-generation) 和 [V4.5 支路及桥梁样本](afterfall_roads_v4.md)
 - [单体与组合楼临街、旋转规则](afterfall_building_placement.md) 和 [特殊园区与查询接口](afterfall_custom_zones_v2.md)

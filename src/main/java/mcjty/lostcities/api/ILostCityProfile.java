@@ -11,6 +11,7 @@ public interface ILostCityProfile {
 
     void setCityChancle(double chance);
 
+    /** 仅保留旧接口签名，AfterFall 忽略这些参数。 */
     void setRuinChance(float chance, float minPercent, float maxPercent);
 
     void setGroundLevel(int level);

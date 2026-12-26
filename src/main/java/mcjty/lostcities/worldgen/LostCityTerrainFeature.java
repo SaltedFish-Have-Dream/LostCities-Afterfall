@@ -56,7 +56,6 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -75,15 +74,8 @@ public class LostCityTerrainFeature {
     private volatile Set<BlockState> statesNeedingLightingUpdate;
     private volatile Set<BlockState> statesNeedingPoiUpdate;
 
-    private final NoiseGeneratorPerlin rubbleNoise;
-    private final NoiseGeneratorPerlin leavesNoise;
-    private final NoiseGeneratorPerlin ruinNoise;
     private final NoiseGeneratorPerlin bottomLayerNoise;    // Used in floating profile for the underside of buildings
     private final NoiseGeneratorSimplex terrainTransitionNoise;
-
-    private volatile BlockState[] randomLeafs;
-    private volatile BlockState[] randomDirt;
-    private volatile Set<BlockState> randomDirtSet;
 
     public final IDimensionInfo provider;
     public final LostCityProfile profile;
@@ -92,14 +84,14 @@ public class LostCityTerrainFeature {
     private final Statistics statistics = new Statistics();
     private final Map<Block, BlockEntityType<?>> typeCache = new ConcurrentHashMap<>();
 
+    /** 建立维度生成器，浮岛内外使用各自的预设决定是否需要地基噪声。 */
     public LostCityTerrainFeature(IDimensionInfo provider, LostCityProfile profile, RandomSource rand) {
         this.provider = provider;
         this.profile = profile;
-//        int waterLevel = provider.getWorld() == null ? 65 : Tools.getSeaLevel(provider.getWorld());// profile.GROUNDLEVEL - profile.WATERLEVEL_OFFSET;
-        this.rubbleNoise = new NoiseGeneratorPerlin(rand, 4);
-        this.leavesNoise = new NoiseGeneratorPerlin(rand, 4);
-        this.ruinNoise = new NoiseGeneratorPerlin(rand, 4);
-        this.bottomLayerNoise = new NoiseGeneratorPerlin(rand, 4);
+        LostCityProfile outside = provider.getOutsideProfile();
+        // 球内外可使用不同地形，任一侧有浮岛才需要底部噪声。
+        boolean floating = profile.isFloating() || (outside != null && outside.isFloating());
+        this.bottomLayerNoise = floating ? createBottomLayerNoise(rand) : null;
         long transitionSeed = provider.getSeed()
                 ^ (long) provider.getType().location().hashCode() * 0x9e3779b97f4a7c15L
                 ^ 0x6a09e667f3bcc909L;
@@ -109,86 +101,22 @@ public class LostCityTerrainFeature {
         hardAir = Blocks.STRUCTURE_VOID.defaultBlockState();
         base = profile.getBaseBlock();
         liquid = profile.getLiquidBlock();
-
-//        islandTerrainGenerator.setup(provider.getWorld().getWorld(), provider);
-//        cavernTerrainGenerator.setup(provider.getWorld().getWorld(), provider);
-//        spaceTerrainGenerator.setup(provider.getWorld().getWorld(), provider);
     }
 
-    private BlockState getRandomLeaf(BuildingInfo info, CompiledPalette compiledPalette) {
-        Character leavesBlock = info.getCityStyle().getLeavesBlock();
-        if (leavesBlock != null) {
-            return compiledPalette.get(leavesBlock);
-        }
-        BlockState[] leafs = randomLeafs;
-        if (leafs == null) {
-            synchronized (this) {
-                leafs = randomLeafs;
-                if (leafs == null) {
-                    BlockState leaves = Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
-                    BlockState leaves2 = Blocks.JUNGLE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
-                    BlockState leaves3 = Blocks.SPRUCE_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
-
-                    leafs = new BlockState[128];
-                    int i = 0;
-                    while (i < 20) {
-                        leafs[i++] = leaves2;
-                    }
-                    while (i < 40) {
-                        leafs[i++] = leaves3;
-                    }
-                    while (i < leafs.length) {
-                        leafs[i++] = leaves;
-                    }
-                    randomLeafs = leafs;
-                }
+    /** 保持浮岛地基的噪声起点，不分配原先排在前面的三组噪声及其置换表。 */
+    private static NoiseGeneratorPerlin createBottomLayerNoise(RandomSource rand) {
+        // 每组四个倍频，每个倍频对应一个 NoiseGeneratorSimplex。
+        for (int octave = 0; octave < 3 * 4; octave++) {
+            // 跳过三个坐标偏移量。
+            rand.nextDouble();
+            rand.nextDouble();
+            rand.nextDouble();
+            // 必须保留有界抽取，某些种子的拒绝采样会额外推进随机源。
+            for (int bound = 256; bound > 0; bound--) {
+                rand.nextInt(bound);
             }
         }
-        return leafs[GenerationContext.nextPaletteIndex()];
-    }
-
-    private Set<BlockState> getPossibleRandomDirts(BuildingInfo info, CompiledPalette compiledPalette) {
-        Character rubbleDirtBlock = info.getCityStyle().getRubbleDirtBlock();
-        if (rubbleDirtBlock != null) {
-            return compiledPalette.getAll(rubbleDirtBlock);
-        } else {
-            getRandomDirt(info, compiledPalette);
-            return randomDirtSet;
-        }
-    }
-
-    // Gets rubble block - regenerates list if empty
-    private BlockState getRandomDirt(BuildingInfo info, CompiledPalette compiledPalette) {
-        Character rubbleDirtBlock = info.getCityStyle().getRubbleDirtBlock();
-        if (rubbleDirtBlock != null) {
-            return compiledPalette.get(rubbleDirtBlock);
-        }
-        BlockState[] dirt = randomDirt;
-        if (dirt == null) {
-            synchronized (this) {
-                dirt = randomDirt;
-                if (dirt == null) {
-                    BlockState mBricks = Blocks.MOSSY_STONE_BRICKS.defaultBlockState();
-                    BlockState mCobble = Blocks.MOSSY_COBBLESTONE.defaultBlockState();
-                    BlockState moss = Blocks.MOSS_BLOCK.defaultBlockState();
-                    randomDirtSet = Set.of(mBricks, mCobble, moss);
-
-                    dirt = new BlockState[128];
-                    int i = 0;
-                    while (i < 20) {
-                        dirt[i++] = mBricks;
-                    }
-                    while (i < 60) {
-                        dirt[i++] = mCobble;
-                    }
-                    while (i < dirt.length) {
-                        dirt[i++] = moss;
-                    }
-                    randomDirt = dirt;
-                }
-            }
-        }
-        return dirt[GenerationContext.nextPaletteIndex()];
+        return new NoiseGeneratorPerlin(rand, 4);
     }
 
     public Set<BlockState> getRailStates() {
@@ -278,6 +206,7 @@ public class LostCityTerrainFeature {
         return getDriver().getY() == minHeight;
     }
 
+    /** 在当前区块内完成地形、建筑和交通铺设，提交后再修复边界。 */
     public void generate(WorldGenRegion region, ChunkAccess chunk) {
         long start = System.currentTimeMillis();
         int chunkX = chunk.getPos().x;
@@ -347,28 +276,11 @@ public class LostCityTerrainFeature {
                 }
                 Railways.generateRailwayDungeons(this, info);
 
-//        if (profile.isSpace()) {
-//            generateMonorails(info);
-//        }
-//
-                // Lighting and damage affect the generated appearance of the parts already placed.
+                // 编辑快照在火把修正前结束，保留部件原始方块。
                 if (partTracker != null) {
                     partTracker.finishConstruction();
                 }
                 fixTorches(info);
-
-                // We make a new random here because the primer for a normal chunk may have
-                // been cached and we want to be able to do the same when returning from a cached
-                // primer vs generating it here
-                GenerationContext.current().random().setSeed(chunkX * 257017164707L + chunkZ * 101754694003L);
-
-                LostCityEvent.PreExplosionEvent event = new LostCityEvent.PreExplosionEvent(provider.getWorld(), LostCities.lostCitiesImp, chunkX, chunkZ, getDriver().getPrimer());
-                if (!MinecraftForge.EVENT_BUS.post(event)) {
-                    if (info.getDamageArea().hasExplosions()) {
-                        breakBlocksForDamageNew(chunkX, chunkZ, info);
-                    }
-                    generateDebris(info);
-                }
 
                 getDriver().actuallyGenerate(chunk);
             } finally {
@@ -378,7 +290,7 @@ public class LostCityTerrainFeature {
             if (partTracker != null) {
                 List<EditModeData.PartData> parts = partTracker.finish(chunk);
                 ServerLevel level = region.getLevel();
-                // Keep the index used by the existing part commands on the server thread.
+                // 编辑指令依赖的部件索引只在服务端主线程更新。
                 level.getServer().execute(() -> EditModeData.getData(level).recordParts(coord, parts));
             }
         } finally {
@@ -457,85 +369,6 @@ public class LostCityTerrainFeature {
         if (scatteredSettings != null) {
             if (!Scattered.avoidScattered(this, info)) {
                 Scattered.generateScattered(this, info, scatteredSettings);
-            }
-        }
-    }
-
-    private void breakBlocksForDamageNew(int chunkX, int chunkZ, BuildingInfo info) {
-        int cx = chunkX << 4;
-        int cz = chunkZ << 4;
-
-        DamageArea damageArea = info.getDamageArea();
-
-        float damageFactor = 1.0f;
-
-        boolean hasCollectedDamage = false;
-        float[][] collectedDamage = new float[16][16];
-
-        // @todo this only supports explosions between 0 and 256 for now
-        for (int yy = 0; yy < 16; yy++) {
-            boolean hasExplosions = damageArea.hasExplosions(yy);
-            for (int y = 0; y < 16; y++) {
-                if (hasExplosions) {
-                    int cury = yy * 16 + y;
-                    for (int x = 0; x < 16; x++) {
-                        getDriver().current(x, cury, 0);
-                        for (int z = 0; z < 16; z++) {
-                            BlockState d = getDriver().getBlock();
-                            if (d != air || cury <= info.waterLevel) {
-                                float damage = damageArea.getDamage(cx + x, cury, cz + z) * damageFactor;
-                                if (damage >= 0.001) {
-                                    collectedDamage[x][z] += damage;
-                                    hasCollectedDamage = true;
-                                }
-                            }
-                            getDriver().incZ();
-                        }
-                    }
-                }
-                if (hasCollectedDamage) {
-                    int cntDamaged = 0;
-                    int cntAir = 0;
-                    int cury = yy * 16 + y;
-                    hasCollectedDamage = false;
-                    for (int x = 0; x < 16; x++) {
-                        getDriver().current(x, cury, 0);
-                        for (int z = 0; z < 16; z++) {
-                            BlockState d = getDriver().getBlock();
-                            if (d != air || cury <= info.waterLevel) {
-                                float damage = collectedDamage[x][z];
-                                if (damage >= 0.001) {
-                                    BlockState newd = damageArea.damageBlock(d, provider, getRandom(), cury, damage, info.getCompiledPalette(), liquid);
-                                    if (newd != d) {
-                                        getDriver().block(newd);
-                                        cntDamaged++;
-                                    }
-                                }
-                            } else {
-                                cntAir++;
-                            }
-                            getDriver().incZ();
-//                            collectedDamage[x][z] -= .75f;
-                            collectedDamage[x][z] /= 1.4f;
-//                            collectedDamage[x][z] = 0;
-                            if (collectedDamage[x][z] <= 0) {
-                                collectedDamage[x][z] = 0;
-                            } else {
-                                hasCollectedDamage = true;
-                            }
-                        }
-                    }
-
-                    int tot = cntDamaged + cntAir;
-                    if (tot > 250) {
-                        damageFactor = 200;
-                    } else if (tot > 220) {
-                        damageFactor = damageFactor * 1.4f;
-                    } else if (tot > 180) {
-                        damageFactor = damageFactor * 1.2f;
-                    }
-
-                }
             }
         }
     }
@@ -967,9 +800,10 @@ public class LostCityTerrainFeature {
         heightmap.update(height);
     }
 
+    /** 按规划生成城市地块，保留道路装饰和资源定义的附属物。 */
     private void doCityChunk(BuildingInfo info, ChunkHeightmap heightmap, ChunkAccess chunk) {
         boolean building = info.hasBuilding;
-        // 园区自然空地跳过平整、铺装、造景和废墟，铁路仍由外层统一生成。
+        // 园区自然空地跳过平整、铺装和造景，铁路仍由外层统一生成。
         if (info.isNaturalLot()) {
             if (info.getHighwayXLevel() >= 0 || info.getHighwayZLevel() >= 0) {
                 Highways.generateHighways(this, info);
@@ -1024,10 +858,6 @@ public class LostCityTerrainFeature {
         LostCityEvent.PostGenCityChunkEvent postevent = new LostCityEvent.PostGenCityChunkEvent(provider.getWorld(), LostCities.lostCitiesImp, chunkX, chunkZ, getDriver().getPrimer());
         MinecraftForge.EVENT_BUS.post(postevent);
 
-        if (info.profile.RUIN_CHANCE > 0.0) {
-            generateRuins(info);
-        }
-
         int levelX = info.getHighwayXLevel();
         int levelZ = info.getHighwayZLevel();
         if (!building) {
@@ -1039,12 +869,6 @@ public class LostCityTerrainFeature {
         }
         if (levelX >= 0 || levelZ >= 0) {
             Highways.generateHighways(this, info);
-        }
-
-        if (info.profile.RUBBLELAYER) {
-            if (!info.hasBuilding || info.ruinHeight >= 0) {
-                generateRubble(info);
-            }
         }
 
         Stuff.generateStuff(this, info);
@@ -1065,167 +889,6 @@ public class LostCityTerrainFeature {
                 };
 
                 generatePart(info, stairs, transform, 0, oy, 0, HardAirSetting.AIR);
-            }
-        }
-    }
-
-    private void generateRubble(BuildingInfo info) {
-        int chunkX = info.coord.chunkX();
-        int chunkZ = info.coord.chunkZ();
-        GenerationContext context = GenerationContext.current();
-        double[] rubbleBuffer = this.rubbleNoise.getRegion(context.rubbleBuffer(), (chunkX << 4), (chunkZ << 4), 16, 16, 1.0 / 16.0, 1.0 / 16.0, 1.0D);
-        double[] leavesBuffer = this.leavesNoise.getRegion(context.leavesBuffer(), (chunkX << 6), (chunkZ << 6), 16, 16, 1.0 / 64.0, 1.0 / 64.0, 4.0D);
-        context.setRubbleBuffer(rubbleBuffer);
-        context.setLeavesBuffer(leavesBuffer);
-
-        Set<BlockState> possibleRandomDirts = getPossibleRandomDirts(info, info.getCompiledPalette());
-        for (int x = 0; x < 16; ++x) {
-            for (int z = 0; z < 16; ++z) {
-                double vr = info.profile.RUBBLE_DIRT_SCALE < 0.01f ? 0 : rubbleBuffer[x + z * 16] / info.profile.RUBBLE_DIRT_SCALE;
-                double vl = info.profile.RUBBLE_LEAVE_SCALE < 0.01f ? 0 : leavesBuffer[x + z * 16] / info.profile.RUBBLE_LEAVE_SCALE;
-                if (vr > .5 || vl > .5) {
-                    int height = getInterpolatedHeight(info, x, z);
-                    getDriver().current(x, height, z);
-                    BlockState c = getDriver().getBlockDown();
-                    if (c != air && c != liquid) {
-                        for (int i = 0; i < vr; i++) {
-                            if (isEmpty(getDriver().getBlock())) {
-                                getDriver().add(getRandomDirt(info, info.getCompiledPalette()));
-                            } else {
-                                getDriver().incY();
-                            }
-                        }
-                    }
-                    //first round may not have generated this - stops crash on create world
-                    BlockState leafBaseState = getDriver().getBlockDown();
-                    if (leafBaseState == base || possibleRandomDirts.contains(leafBaseState)) {
-                        for (int i = 0; i < vl; i++) {
-                            if (isEmpty(getDriver().getBlock())) {
-                                getDriver().add(getRandomLeaf(info, info.getCompiledPalette()));
-                            } else {
-                                getDriver().incY();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private int getInterpolatedHeight(BuildingInfo info, int x, int z) {
-        if (x < 8 && z < 8) {
-            // First quadrant
-            float h00 = info.getXmin().getZmin().getCityGroundLevelOutsideLower();
-            float h10 = info.getZmin().getCityGroundLevelOutsideLower();
-            float h01 = info.getXmin().getCityGroundLevelOutsideLower();
-            float h11 = info.getCityGroundLevelOutsideLower();
-            return bipolate(h00, h10, h01, h11, x + 8, z + 8);
-        } else if (x >= 8 && z < 8) {
-            // Second quadrant
-            float h00 = info.getZmin().getCityGroundLevelOutsideLower();
-            float h10 = info.getXmax().getZmin().getCityGroundLevelOutsideLower();
-            float h01 = info.getCityGroundLevelOutsideLower();
-            float h11 = info.getXmax().getCityGroundLevelOutsideLower();
-            return bipolate(h00, h10, h01, h11, x - 8, z + 8);
-        } else if (x < 8 && z >= 8) {
-            // Third quadrant
-            float h00 = info.getXmin().getCityGroundLevelOutsideLower();
-            float h10 = info.getCityGroundLevelOutsideLower();
-            float h01 = info.getXmin().getZmax().getCityGroundLevelOutsideLower();
-            float h11 = info.getZmax().getCityGroundLevelOutsideLower();
-            return bipolate(h00, h10, h01, h11, x + 8, z - 8);
-        } else {
-            // Fourth quadrant
-            float h00 = info.getCityGroundLevelOutsideLower();
-            float h10 = info.getXmax().getCityGroundLevelOutsideLower();
-            float h01 = info.getZmax().getCityGroundLevelOutsideLower();
-            float h11 = info.getXmax().getZmax().getCityGroundLevelOutsideLower();
-            return bipolate(h00, h10, h01, h11, x - 8, z - 8);
-        }
-    }
-
-    private int bipolate(float h00, float h10, float h01, float h11, int dx, int dz) {
-        float factor = (15.0f - dx) / 15.0f;
-        float h0 = h00 + (h10 - h00) * factor;
-        float h1 = h01 + (h11 - h01) * factor;
-        float h = h0 + (h1 - h0) * (15.0f - dz) / 15.0f;
-        return (int) h;
-    }
-
-
-    private void generateRuins(BuildingInfo info) {
-        if (info.ruinHeight < 0) {
-            return;
-        }
-
-        int chunkX = info.coord.chunkX();
-        int chunkZ = info.coord.chunkZ();
-        double d0 = 0.03125D;
-        GenerationContext context = GenerationContext.current();
-        RandomSource random = context.random();
-        double[] ruinBuffer = this.ruinNoise.getRegion(context.ruinBuffer(), (chunkX << 4), (chunkZ << 4), 16, 16, d0 * 2.0D, d0 * 2.0D, 1.0D);
-        context.setRuinBuffer(ruinBuffer);
-        boolean doLeaves = info.profile.RUBBLELAYER;
-        double[] leavesBuffer = context.leavesBuffer();
-        if (doLeaves) {
-            leavesBuffer = this.leavesNoise.getRegion(leavesBuffer, (chunkX << 6), (chunkZ << 6), 16, 16, 1.0 / 64.0, 1.0 / 64.0, 4.0D);
-            context.setLeavesBuffer(leavesBuffer);
-        }
-
-        int firstDryY = getFirstDryY(info);
-        int baseheight = (int) (info.getCityGroundLevel() + 1 + (info.ruinHeight * info.getNumFloors() * FLOORHEIGHT));
-
-        CompiledPalette palette = info.getCompiledPalette();
-
-        BlockState ironbarsState = Blocks.IRON_BARS.defaultBlockState();
-        Character infobarsChar = info.getCityStyle().getIronbarsBlock();
-        Supplier<BlockState> ironbars = infobarsChar == null ? () -> ironbarsState : () -> palette.get(infobarsChar);
-        Set<BlockState> infoBarSet = infobarsChar == null ? Collections.singleton(ironbarsState) : palette.getAll(infobarsChar);
-        Predicate<BlockState> checkIronbars = infobarsChar == null ? s -> s == ironbarsState : infoBarSet::contains;
-        Character rubbleBlock = info.getBuilding().getRubbleBlock();
-
-        int maxBuildHeight = info.provider.getWorld().getMaxBuildHeight();
-        for (int x = 0; x < 16; ++x) {
-            for (int z = 0; z < 16; ++z) {
-                double v = ruinBuffer[x + z * 16];
-//                double v = ruinNoise.getValue(x, z) / 16.0;
-                int height = baseheight + (int) v;
-                getDriver().current(x, height, z);
-                height = info.getMaxHeight() + 10 - height;
-                if (height > maxBuildHeight - 2) {
-                    height = maxBuildHeight - 2;
-                }
-                int vl = 0;
-                if (doLeaves) {
-                    vl = (int) (info.profile.RUBBLE_LEAVE_SCALE < 0.01f ? 0 : leavesBuffer[x + z * 16] / info.profile.RUBBLE_LEAVE_SCALE);
-//                    vl = (int) (info.profile.RUBBLE_LEAVE_SCALE < 0.01f ? 0 : leavesNoise.getValue(x / 64.0, z / 64.0) / 4.0 * info.profile.RUBBLE_LEAVE_SCALE);
-                }
-                boolean doRubble = palette.isDefined(rubbleBlock);
-                while (height > 0) {
-                    BlockState damage = palette.canBeDamagedToIronBars(getDriver().getBlock());
-                    BlockState c = getDriver().getBlockDown();
-
-                    if (doRubble && !checkIronbars.test(c) && c != air && c != liquid && random.nextFloat() < .2f) {      // @todo hardcoded random
-                        doRubble = false;
-                        getDriver().add(palette.get(rubbleBlock));
-                    } else if ((damage != null || checkIronbars.test(c)) && c != air && c != liquid && random.nextFloat() < .2f) {    // @todo hardcoded random
-                        getDriver().add(ironbars.get());
-                    } else {
-                        if (vl > 0) {
-                            c = getDriver().getBlockDown();
-                            while (isEmpty(c)) {
-                                getDriver().decY();
-                                height++;   // Make sure we keep on filling with air a bit longer because we are lowering here
-                                c = getDriver().getBlockDown();
-                            }
-                            getDriver().add(getRandomLeaf(info, palette));
-                            vl--;
-                        } else {
-                            getDriver().add(getDriver().getY() < firstDryY ? liquid : air);
-                        }
-                    }
-                    height--;
-                }
             }
         }
     }
@@ -1295,8 +958,6 @@ public class LostCityTerrainFeature {
             }
 
             if (streetSlopeDirection == null) {
-                generateRandomVegetation(info, height);
-
                 generateFrontPart(info, height, info.getXmin(), Transform.ROTATE_NONE);
                 generateFrontPart(info, height, info.getZmin(), Transform.ROTATE_90);
                 generateFrontPart(info, height, info.getXmax(), Transform.ROTATE_180);
@@ -1483,86 +1144,6 @@ public class LostCityTerrainFeature {
             return generatePart(adj, adj.frontType, rot, 0, height, 0, HardAirSetting.AIR);
         }
         return height;
-    }
-
-    private static final ThreadLocal<Random> VEGETATION_RANDOM = ThreadLocal.withInitial(Random::new);
-
-    private void generateRandomVegetation(BuildingInfo info, int height) {
-        Random vegetationRandom = VEGETATION_RANDOM.get();
-        vegetationRandom.setSeed(provider.getSeed() * 377 + info.coord.chunkZ() * 341873128712L + info.coord.chunkX() * 132897987541L);
-
-        if (info.getXmin().hasBuilding) {
-            for (int x = 0; x < info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS; x++) {
-                for (int z = 0; z < 16; z++) {
-                    getDriver().current(x, height, z);
-                    // @todo can be more optimal? Only go down to non air in case random succeeds?
-                    // It's ok to only go down to 0 as we are not expecting to go lower then that
-                    while (getDriver().getBlockDown() == air && getDriver().getY() > 0) {
-                        getDriver().decY();
-                    }
-                    float v = Math.min(.8f, info.profile.CHANCE_OF_RANDOM_LEAFBLOCKS * (info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS + 1 - x));
-                    int cnt = 0;
-                    while (vegetationRandom.nextFloat() < v && cnt < 30) {
-                        getDriver().add(getRandomLeaf(info, info.getCompiledPalette()));
-                        cnt++;
-                    }
-                }
-            }
-        }
-        if (info.getXmax().hasBuilding) {
-            for (int x = 15 - info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS; x < 15; x++) {
-                for (int z = 0; z < 16; z++) {
-                    getDriver().current(x, height, z);
-                    // @todo can be more optimal? Only go down to non air in case random succeeds?
-                    // It's ok to only go down to 0 as we are not expecting to go lower then that
-                    while (getDriver().getBlockDown() == air && getDriver().getY() > 0) {
-                        getDriver().decY();
-                    }
-                    float v = Math.min(.8f, info.profile.CHANCE_OF_RANDOM_LEAFBLOCKS * (x - 14 + info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS));
-                    int cnt = 0;
-                    while (vegetationRandom.nextFloat() < v && cnt < 30) {
-                        getDriver().add(getRandomLeaf(info, info.getCompiledPalette()));
-                        cnt++;
-                    }
-                }
-            }
-        }
-        if (info.getZmin().hasBuilding) {
-            for (int z = 0; z < info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS; z++) {
-                for (int x = 0; x < 16; x++) {
-                    getDriver().current(x, height, z);
-                    // @todo can be more optimal? Only go down to non air in case random succeeds?
-                    // It's ok to only go down to 0 as we are not expecting to go lower then that
-                    while (getDriver().getBlockDown() == air && getDriver().getY() > 0) {
-                        getDriver().decY();
-                    }
-                    float v = Math.min(.8f, info.profile.CHANCE_OF_RANDOM_LEAFBLOCKS * (info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS + 1 - z));
-                    int cnt = 0;
-                    while (vegetationRandom.nextFloat() < v && cnt < 30) {
-                        getDriver().add(getRandomLeaf(info, info.getCompiledPalette()));
-                        cnt++;
-                    }
-                }
-            }
-        }
-        if (info.getZmax().hasBuilding) {
-            for (int z = 15 - info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS; z < 15; z++) {
-                for (int x = 0; x < 16; x++) {
-                    getDriver().current(x, height, z);
-                    // @todo can be more optimal? Only go down to non air in case random succeeds?
-                    // It's ok to only go down to 0 as we are not expecting to go lower then that
-                    while (getDriver().getBlockDown() == air && getDriver().getY() > 0) {
-                        getDriver().decY();
-                    }
-                    float v = info.profile.CHANCE_OF_RANDOM_LEAFBLOCKS * (z - 14 + info.profile.THICKNESS_OF_RANDOM_LEAFBLOCKS);
-                    int cnt = 0;
-                    while (vegetationRandom.nextFloat() < v && cnt < 30) {
-                        getDriver().add(getRandomLeaf(info, info.getCompiledPalette()));
-                        cnt++;
-                    }
-                }
-            }
-        }
     }
 
     private void generateParkSection(BuildingInfo info, int height, boolean elevated) {
@@ -2143,68 +1724,6 @@ public class LostCityTerrainFeature {
         }
     }
 
-
-    private void generateDebris(BuildingInfo info) {
-        generateDebrisFromChunk(info, info.getXmin(), (xx, zz) -> (15.0f - xx) / 16.0f);
-        generateDebrisFromChunk(info, info.getXmax(), (xx, zz) -> xx / 16.0f);
-        generateDebrisFromChunk(info, info.getZmin(), (xx, zz) -> (15.0f - zz) / 16.0f);
-        generateDebrisFromChunk(info, info.getZmax(), (xx, zz) -> zz / 16.0f);
-        generateDebrisFromChunk(info, info.getXmin().getZmin(), (xx, zz) -> ((15.0f - xx) * (15.0f - zz)) / 256.0f);
-        generateDebrisFromChunk(info, info.getXmax().getZmax(), (xx, zz) -> (xx * zz) / 256.0f);
-        generateDebrisFromChunk(info, info.getXmin().getZmax(), (xx, zz) -> ((15.0f - xx) * zz) / 256.0f);
-        generateDebrisFromChunk(info, info.getXmax().getZmin(), (xx, zz) -> (xx * (15.0f - zz)) / 256.0f);
-    }
-
-    private void generateDebrisFromChunk(BuildingInfo info, BuildingInfo adjacentInfo, BiFunction<Integer, Integer, Float> locationFactor) {
-        if (adjacentInfo.hasBuilding) {
-            CompiledPalette adjacentPalette = adjacentInfo.getCompiledPalette();
-            Character rubbleBlock = adjacentInfo.getBuilding().getRubbleBlock();
-            if (!adjacentPalette.isDefined(rubbleBlock)) {
-                rubbleBlock = adjacentInfo.getBuilding().getFillerBlock();
-            }
-            float damageFactor = adjacentInfo.getDamageArea().getDamageFactor();
-            if (damageFactor > .5f) {
-                // An estimate of the amount of blocks
-                int blocks = (1 + adjacentInfo.getNumFloors()) * 1000;
-                float damage = Math.max(1.0f, damageFactor * DamageArea.BLOCK_DAMAGE_CHANCE);
-                int destroyedBlocks = (int) (blocks * damage);
-                // How many go this direction (approx, based on cardinal directions from building as well as number that simply fall down)
-                destroyedBlocks /= info.profile.DEBRIS_TO_NEARBYCHUNK_FACTOR;
-                int h = adjacentInfo.getMaxHeight() + 10;
-                int maxBuildHeight = info.provider.getWorld().getMaxBuildHeight();
-                if (h > maxBuildHeight - 1) {
-                    int minBuildHeight = info.provider.getWorld().getMinBuildHeight();
-                    h = minBuildHeight - 1;
-                }
-
-                CompiledPalette palette = info.getCompiledPalette();
-                BlockState ironbarsState = Blocks.IRON_BARS.defaultBlockState();
-                Character infobarsChar = info.getCityStyle().getIronbarsBlock();
-                Supplier<BlockState> ironbars = infobarsChar == null ? () -> ironbarsState : () -> palette.get(infobarsChar);
-                RandomSource random = GenerationContext.current().random();
-
-                for (int i = 0; i < destroyedBlocks; i++) {
-                    int x = random.nextInt(16);
-                    int z = random.nextInt(16);
-                    if (random.nextFloat() < locationFactor.apply(x, z)) {
-                        getDriver().current(x, h, z);
-                        while (h > 0 && isEmpty(getDriver().getBlock())) {
-                            h--;
-                            getDriver().decY();
-                        }
-                        // Fix for FLOATING // @todo!
-                        BlockState b;
-                        if (random.nextInt(5) == 0) {
-                            b = ironbars.get();
-                        } else {
-                            b = adjacentPalette.get(rubbleBlock);     // Filler from adjacent building
-                        }
-                        getDriver().current(x, h + 1, z).block(b);
-                    }
-                }
-            }
-        }
-    }
 
     private boolean doBorder(BuildingInfo info, Direction direction) {
         BuildingInfo adjacent = direction.get(info);

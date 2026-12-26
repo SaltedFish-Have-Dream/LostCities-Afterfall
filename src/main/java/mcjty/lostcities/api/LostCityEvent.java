@@ -11,7 +11,7 @@ import net.minecraftforge.eventbus.api.Event;
  * If a method utilizes this {@link Event} as its parameter, the method will
  * receive every child event of this class.<br>
  * <br>
- * All children of this event are fired on the {@link MinecraftForge#EVENT_BUS}.
+ * Active generation events are posted to the {@link MinecraftForge#EVENT_BUS}.
  **/
 public class LostCityEvent extends Event {
 
@@ -157,29 +157,18 @@ public class LostCityEvent extends Event {
         }
     }
 
-    /**
-     * PreExplosionEvent fired after chunk generation but before explosion damage is done.<br>
-     * If you cancel this event then no explosion damage will be done. This event is the final chance
-     * to modify the chunk before explosion damage is calculated.
-     * NOTE! This will be called for every chunk (city or normal). <br>
-     * <br>
-     * {@link #primer} contains the {@link ChunkPrimer} for this chunk. <br>
-     * <br>
-     * This event is {@link Cancelable}.<br>
-     * <br>
-     * This event does not have a result. {@link HasResult}<br>
-     * <br>
-     * This event is fired on the {@link MinecraftForge#EVENT_BUS}.
-     **/
+    /** 仅保留事件类型供旧监听器加载。AfterFall 已移除爆炸阶段，不再发布此事件。 */
     @Cancelable
     public static class PreExplosionEvent extends LostCityEvent {
         private final ChunkAccess primer;
 
+        /** 兼容旧监听器使用的事件构造签名。 */
         public PreExplosionEvent(WorldGenLevel world, ILostCities lostCities, int chunkX, int chunkZ, ChunkAccess primer) {
             super(world, lostCities, chunkX, chunkZ);
             this.primer = primer;
         }
 
+        /** 返回调用方传入的区块。 */
         public ChunkAccess getChunkAccess() {
             return primer;
         }

@@ -1,3 +1,7 @@
+1.20-7.5.13-afterfall.26:
+- New chunks keep their designed buildings. All profiles now skip Lost Cities blast damage, debris, building truncation, rubble, random roadside leaves and wall vines.
+- Removed the Damage page and related profile options. Use weighted palettes and building or part variants for weathering. Existing chunks are unchanged.
+
 1.20-7.5.13-afterfall.25:
 - Special zones now use one weighted grid. Use specialZoneSettings with weighted specialZones, or an empty list to disable zones.
 - Multi-buildings keep their source style when sorted in all profiles. Predefined buildings reserve their exact footprint for city generation.

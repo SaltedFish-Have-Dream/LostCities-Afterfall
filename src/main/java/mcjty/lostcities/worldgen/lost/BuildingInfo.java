@@ -94,7 +94,6 @@ public class BuildingInfo implements ILostChunkInfo {
     public final boolean[] connectionAtX;
     public final boolean[] connectionAtZ;
     public final boolean noLoot;
-    public final float ruinHeight;      // The height (as a percentage between 0 and 1) at which we focus the ruin layer. Set to -1 if this building is not ruined
 
     public final int highwayXLevel;     // 0 or 1 if there is a highway at this chunk
     public final int highwayZLevel;     // 0 or 1 if there is a highway at this chunk
@@ -115,7 +114,6 @@ public class BuildingInfo implements ILostChunkInfo {
     private volatile WeakReference<BuildingInfo> xmax;
     private volatile WeakReference<BuildingInfo> zmin;
     private volatile WeakReference<BuildingInfo> zmax;
-    private volatile DamageArea damageArea;
     private Palette palette = null;
     private volatile CompiledPalette compiledPalette;
     private volatile Boolean isOcean;
@@ -226,20 +224,6 @@ public class BuildingInfo implements ILostChunkInfo {
         return result;
     }
 
-    public DamageArea getDamageArea() {
-        DamageArea result = damageArea;
-        if (result == null) {
-            synchronized (instanceLock) {
-                result = damageArea;
-                if (result == null) {
-                    result = new DamageArea(coord.chunkX(), coord.chunkZ(), provider, this);
-                    damageArea = result;
-                }
-            }
-        }
-        return result;
-    }
-
     public Style getOutsideStyle() {
         return AssetRegistries.STYLES.get(provider.getWorld(), provider.getWorldStyle().getOutsideStyle());
     }
@@ -322,17 +306,6 @@ public class BuildingInfo implements ILostChunkInfo {
 
     public int getCityGroundLevel() {
         return groundLevel + cityLevel * FLOORHEIGHT;
-    }
-
-    /**
-     * Get the city ground level but lower the level outside cities
-     */
-    public int getCityGroundLevelOutsideLower() {
-        if (isCity) {
-            return groundLevel + cityLevel * FLOORHEIGHT;
-        } else {
-            return groundLevel + cityLevel * FLOORHEIGHT - 1;
-        }
     }
 
     public boolean isValidFloor(int l) {
@@ -1035,9 +1008,7 @@ public class BuildingInfo implements ILostChunkInfo {
             palette = root.palette;
             compiledPalette = root.getCompiledPalette();
             noLoot = root.noLoot;
-            ruinHeight = root.ruinHeight;
         } else {
-            PredefinedBuilding predefinedBuilding = City.getPredefinedBuildingAtTopLeft(provider.getWorld(), key);
             HighwayInfo highwayInfo = Highway.getHighwayInfo(key, provider, profile);
             highwayXLevel = highwayInfo.xLevel();
             highwayZLevel = highwayInfo.zLevel();
@@ -1154,14 +1125,12 @@ public class BuildingInfo implements ILostChunkInfo {
             stairType = AssetRegistries.PARTS.getOrWarn(provider.getWorld(), cs.getRandomStair(rand, this.coord));
             stairPriority = rand.nextFloat();
             createPalette(rand);
-            float r = rand.nextFloat();
-            noLoot = multiBuildingPos.isSingle() && r < profile.BUILDING_WITHOUT_LOOT_CHANCE;
-            r = rand.nextFloat();
-            if (rand.nextFloat() < profile.RUIN_CHANCE && (predefinedBuilding == null || !predefinedBuilding.preventRuins())) {
-                ruinHeight = profile.RUIN_MINLEVEL_PERCENT + (profile.RUIN_MAXLEVEL_PERCENT - profile.RUIN_MINLEVEL_PERCENT) * r;
-            } else {
-                ruinHeight = -1;
-            }
+            // 组合建筑也消耗这次抽取，避免短路条件改变后续楼层序列。
+            float lootRoll = rand.nextFloat();
+            noLoot = multiBuildingPos.isSingle() && lootRoll < profile.BUILDING_WITHOUT_LOOT_CHANCE;
+            // 原先在这里抽取截断高度和概率。保留两个位置，使楼层、门洞与桥梁沿用原序列。
+            rand.nextFloat();
+            rand.nextFloat();
         }
 
         // Check railway/building collision
@@ -2351,14 +2320,16 @@ public class BuildingInfo implements ILostChunkInfo {
         return cellars;
     }
 
+    /** 兼容区段损伤查询，所有区段均无生成损伤。 */
     @Override
     public float getDamage(int chunkY) {
-        return getDamageArea().getDamage((coord.chunkX() << 4) + 8, (chunkY * 16) + 8, (coord.chunkZ() << 4) + 8);
+        return 0.0f;
     }
 
+    /** 兼容爆炸查询，不再读取邻区。 */
     @Override
     public Collection<ILostExplosion> getExplosions() {
-        return new ArrayList<>(getDamageArea().getExplosions());
+        return List.of();
     }
 
     @Override
@@ -2398,15 +2369,10 @@ public class BuildingInfo implements ILostChunkInfo {
         }
     }
 
+    /** 负一表示建筑没有原生截断层。 */
     @Override
     public int getRuinLevel() {
-        if (profile.RUIN_CHANCE <= 0.0) {
-            return -1;
-        }
-        if (ruinHeight < 0) {
-            return -1;
-        }
-        return (int) (getCityGroundLevel() + 1 + (ruinHeight * getNumFloors() * FLOORHEIGHT));
+        return -1;
     }
 
     @Nullable

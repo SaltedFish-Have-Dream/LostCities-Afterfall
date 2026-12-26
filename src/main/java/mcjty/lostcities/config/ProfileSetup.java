@@ -34,8 +34,6 @@ public class ProfileSetup {
         profile.setWarning("Use this in combination with the Lost Worlds 'caves' world type");
         profile.setIconFile("textures/gui/icon_cavern.png");
         profile.LANDSCAPE_TYPE = LandscapeType.CAVERN;
-        profile.EXPLOSION_CHANCE = 0;
-        profile.MINI_EXPLOSION_CHANCE = 0;
         profile.GENERATE_LIGHTING = true;
         profile.RAILWAYS_ENABLED = false;
         profile.GROUNDLEVEL = 40;
@@ -53,13 +51,8 @@ public class ProfileSetup {
         STANDARD_PROFILES.put(profile.getName(), profile);
 
         profile = new LostCityProfile("nodamage", true);
-        profile.setDescription("Like default but no explosion damage");
-        profile.setExtraDescription("Ruins and rubble are disabled and ravines are disabled in cities");
+        profile.setDescription("Standard city generation (nodamage preset)");
         profile.setIconFile("textures/gui/icon_nodamage.png");
-        profile.EXPLOSION_CHANCE = 0;
-        profile.MINI_EXPLOSION_CHANCE = 0;
-        profile.RUIN_CHANCE = 0;
-        profile.RUBBLELAYER = false;
         STANDARD_PROFILES.put(profile.getName(), profile);
 
         profile = new LostCityProfile("floating", true);
@@ -106,10 +99,7 @@ public class ProfileSetup {
         profile.HIGHWAY_DISTANCE_MASK = 0;
         profile.BRIDGE_SUPPORTS = false;
         profile.HIGHWAY_SUPPORTS = false;
-        profile.RUBBLELAYER = false;
         profile.GROUNDLEVEL = 71;
-        profile.EXPLOSION_CHANCE = 0.0001f;
-        profile.MINI_EXPLOSION_CHANCE = 0.001f;
         profile.CITY_CHANCE = 0.7f;
         profile.CITY_MAXRADIUS = 90;
         profile.CITY_THRESHOLD = .05f;
@@ -135,21 +125,11 @@ public class ProfileSetup {
         profile.CITYSPHERE_OUTSIDE_PROFILE = "cavern";
 //        profile.SPAWN_BIOME = "jungle";   // @todo
         profile.SPAWN_SPHERE = "<in>";
-        profile.EXPLOSION_CHANCE = 0.0f;
-        profile.MINI_EXPLOSION_CHANCE = 0.01f;
-        profile.MINI_EXPLOSION_MINHEIGHT = 60;
-        profile.MINI_EXPLOSION_MAXHEIGHT = 75;
-        profile.MINI_EXPLOSION_MINRADIUS = 5;
-        profile.MINI_EXPLOSION_MAXRADIUS = 10;
 //        profile.WATERLEVEL_OFFSET = 70;
         profile.RAILWAYS_CAN_END = true;
         profile.RAILWAYS_ENABLED = false;
         profile.RAILWAY_STATIONS_ENABLED = false;
         profile.HIGHWAY_DISTANCE_MASK = 0;
-        profile.RUIN_CHANCE = 0.7f;
-        profile.RUIN_MINLEVEL_PERCENT = 0.3f;
-        profile.RUIN_MAXLEVEL_PERCENT = 0.8f;
-        profile.RUBBLELAYER = false;
         profile.CITYSPHERE_CHANCE = 0.5f;
         profile.CITYSPHERE_CLEARABOVE = 30;
 //        profile.CITY_CHANCE = 0.3f;       // @EXP
@@ -180,21 +160,11 @@ public class ProfileSetup {
         profile.CITYSPHERE_OUTSIDE_PROFILE = "bio_wasteland";
 //        profile.SPAWN_BIOME = "jungle";   // @todo
         profile.SPAWN_SPHERE = "<in>";
-        profile.EXPLOSION_CHANCE = 0.0f;
-        profile.MINI_EXPLOSION_CHANCE = 0.01f;
-        profile.MINI_EXPLOSION_MINHEIGHT = 60;
-        profile.MINI_EXPLOSION_MAXHEIGHT = 75;
-        profile.MINI_EXPLOSION_MINRADIUS = 5;
-        profile.MINI_EXPLOSION_MAXRADIUS = 10;
 //        profile.WATERLEVEL_OFFSET = 70;
         profile.RAILWAYS_CAN_END = true;
         profile.RAILWAYS_ENABLED = false;
         profile.RAILWAY_STATIONS_ENABLED = false;
         profile.HIGHWAY_DISTANCE_MASK = 0;
-        profile.RUIN_CHANCE = 0.7f;
-        profile.RUIN_MINLEVEL_PERCENT = 0.3f;
-        profile.RUIN_MAXLEVEL_PERCENT = 0.8f;
-        profile.RUBBLELAYER = false;
         profile.CITYSPHERE_CHANCE = 0.5f;
         profile.CITYSPHERE_CLEARABOVE = 30;
 //        profile.CITY_CHANCE = 0.3f;       // @EXP
@@ -219,7 +189,6 @@ public class ProfileSetup {
         profile.setDescription("Cities are rare");
         profile.setIconFile("textures/gui/icon_rarecities.png");
         profile.CITY_CHANCE = 0.001;
-        profile.RUIN_CHANCE = 0;
         profile.HIGHWAY_REQUIRES_TWO_CITIES = false;
         profile.RAILWAYS_CAN_END = true;
         STANDARD_PROFILES.put(profile.getName(), profile);
@@ -238,16 +207,6 @@ public class ProfileSetup {
         profile.BUILDING_MINFLOORS_CHANCE = 8;
         profile.BUILDING_MAXFLOORS_CHANCE = 15;
         profile.BUILDING_MAXFLOORS = 19;
-        profile.DEBRIS_TO_NEARBYCHUNK_FACTOR = 175;
-        profile.EXPLOSION_CHANCE = 0.006f;
-        profile.EXPLOSION_MAXHEIGHT = 256;
-        profile.EXPLOSION_MAXRADIUS = 60;
-        profile.EXPLOSION_MINHEIGHT = 130;
-        profile.MINI_EXPLOSION_CHANCE = 0.09f;
-        profile.MINI_EXPLOSION_MAXHEIGHT = 256;
-        profile.MINI_EXPLOSION_MAXRADIUS = 14;
-        profile.MINI_EXPLOSION_MINRADIUS = 3;
-        profile.RUIN_CHANCE = 0.01f;
         STANDARD_PROFILES.put(profile.getName(), profile);
 
         profile = new LostCityProfile("safe", true);
@@ -259,21 +218,8 @@ public class ProfileSetup {
         STANDARD_PROFILES.put(profile.getName(), profile);
 
         profile = new LostCityProfile("ancient", true);
-        profile.setDescription("Ancient jungle city, vines and leafs, ruined buildings");
-//        profile.setExtraDescription("Note! This disables many biomes like deserts, plains, extreme hills, ...");
+        profile.setDescription("Standard city generation (ancient preset)");
         profile.setIconFile("textures/gui/icon_ancient.png");
-        profile.THICKNESS_OF_RANDOM_LEAFBLOCKS = 6;
-        profile.CHANCE_OF_RANDOM_LEAFBLOCKS = 0.05f;
-        profile.VINE_CHANCE = 0.1f;
-        profile.EXPLOSION_CHANCE = 0;
-        profile.MINI_EXPLOSION_CHANCE = 0;
-//        profile.MINI_EXPLOSION_MAXRADIUS = 10;
-        profile.RUBBLELAYER = true;
-        profile.RUBBLE_DIRT_SCALE = 2.0f;
-        profile.RUBBLE_LEAVE_SCALE = 2.0f;
-        profile.RUIN_CHANCE = 0.9f;
-        profile.RUIN_MINLEVEL_PERCENT = 0.0f;
-        profile.RUIN_MAXLEVEL_PERCENT = 0.9f;
         STANDARD_PROFILES.put(profile.getName(), profile);
 
         profile = new LostCityProfile("wasteland", true);
@@ -281,14 +227,6 @@ public class ProfileSetup {
         profile.setExtraDescription("This profile works best with Biomes O Plenty and the Wastify mod");
         profile.setIconFile("textures/gui/icon_wasteland.png");
 //        profile.WATERLEVEL_OFFSET = 70;
-        profile.VINE_CHANCE = 0.003f;
-        profile.CHANCE_OF_RANDOM_LEAFBLOCKS = 0.01f;
-        profile.RUBBLELAYER = true;
-        profile.RUBBLE_DIRT_SCALE = 2.0f;
-        profile.RUBBLE_LEAVE_SCALE = 0.0f;
-        profile.RUIN_CHANCE = 0.5f;
-        profile.RUIN_MINLEVEL_PERCENT = 0.5f;
-        profile.RUIN_MAXLEVEL_PERCENT = 0.9f;
         profile.AVOID_WATER = true;
         profile.AVOID_FOLIAGE = true;
         STANDARD_PROFILES.put(profile.getName(), profile);
@@ -299,7 +237,6 @@ public class ProfileSetup {
         profile.setIconFile("textures/gui/icon_atlantis.png");
 //        profile.WATERLEVEL_OFFSET = -20;
         profile.SEALEVEL = 89;
-        profile.RUIN_CHANCE = 0.1f;
         STANDARD_PROFILES.put(profile.getName(), profile);
 
         profile = new LostCityProfile("bio_wasteland", false);
@@ -309,15 +246,7 @@ public class ProfileSetup {
         profile.CITY_CHANCE = 0.008f;
         profile.CITY_MINRADIUS = 30;
         profile.CITY_MAXRADIUS = 80;
-        profile.VINE_CHANCE = 0.0f;
-        profile.CHANCE_OF_RANDOM_LEAFBLOCKS = 0.0f;
-        profile.RUBBLELAYER = true;
-        profile.RUBBLE_DIRT_SCALE = 2.0f;
-        profile.RUBBLE_LEAVE_SCALE = 0.0f;
         profile.BUILDING_MAXCELLARS = 1;
-        profile.RUIN_CHANCE = 1.0f;
-        profile.RUIN_MINLEVEL_PERCENT = 0.1f;
-        profile.RUIN_MAXLEVEL_PERCENT = 0.4f;
         profile.AVOID_FOLIAGE = true;
 //        profile.ALLOWED_BIOME_FACTORS = new String[] { "stone_beach=1", "dead_forest=1", "outback=1", "volcanic_island=1", "wasteland=.3" };
         STANDARD_PROFILES.put(profile.getName(), profile);
@@ -329,20 +258,12 @@ public class ProfileSetup {
         profile.CITY_CHANCE = 0f;
         profile.CITY_MINRADIUS = 30;
         profile.CITY_MAXRADIUS = 80;
-        profile.VINE_CHANCE = 0.0f;
         profile.RAILWAY_STATIONS_ENABLED = false;
         profile.RAILWAYS_ENABLED = false;
         profile.HIGHWAY_DISTANCE_MASK = 0;
         profile.BRIDGE_SUPPORTS = false;
         profile.HIGHWAY_SUPPORTS = false;
-        profile.CHANCE_OF_RANDOM_LEAFBLOCKS = 0.0f;
-        profile.RUBBLELAYER = true;
-        profile.RUBBLE_DIRT_SCALE = 2.0f;
-        profile.RUBBLE_LEAVE_SCALE = 0.0f;
         profile.BUILDING_MAXCELLARS = 1;
-        profile.RUIN_CHANCE = 1.0f;
-        profile.RUIN_MINLEVEL_PERCENT = 0.1f;
-        profile.RUIN_MAXLEVEL_PERCENT = 0.4f;
         profile.AVOID_FOLIAGE = true;
 //        profile.ALLOWED_BIOME_FACTORS = new String[] { "stone_beach=1", "dead_forest=1", "outback=1", "volcanic_island=1", "wasteland=.3" };
         STANDARD_PROFILES.put(profile.getName(), profile);

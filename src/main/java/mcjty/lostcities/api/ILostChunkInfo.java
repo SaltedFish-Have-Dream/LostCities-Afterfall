@@ -86,29 +86,13 @@ public interface ILostChunkInfo {
     int getNumCellars();
 
 
-    /**
-     * Give an indication of how much damage a subchunk has gotten from explosions.
-     * Subchunks are 16x16x16 chunks so chunkY*16 is the actual height. This will get
-     * the damage of the center of the subchunk
-     * If this returns 0 there was no damage
-     * Anything above 1 will completely destroy blocks
-     * Note that this damage is independent from the ruin system. Use getRuinLevel()
-     * to detect that.
-     */
+    /** AfterFall 保留区段损伤查询，固定返回零。 */
     float getDamage(int chunkY);
 
-    /**
-     * If ruins are enabled this will return the average height level at which the
-     * building in this chunk will be ruined. Actual destruction of blocks occurs
-     * randomly around this level. If this returns -1 the building is not ruined (but
-     * it can still be damaged by explosions).
-     */
+    /** 返回 -1，表示原生生成器不再截断建筑。 */
     int getRuinLevel();
 
-    /**
-     * Get all explosions that affect this chunk (this includes explosions outside the current
-     * chunk but big enough to affect this chunk).
-     */
+    /** 返回空集合，生成器不再创建爆炸。 */
     Collection<ILostExplosion> getExplosions();
 
     /**

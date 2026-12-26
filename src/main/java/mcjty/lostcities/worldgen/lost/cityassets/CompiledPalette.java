@@ -15,12 +15,11 @@ import java.util.*;
 public class CompiledPalette {
 
     private final Map<Character, Object> palette = new HashMap<>();
-    private final Map<BlockState, BlockState> damagedToBlock = new HashMap<>();
     private final Map<Character, Palette.Info> information = new HashMap<>();
 
+    /** 继承基础映射和特殊方块信息，再叠加局部调色板。 */
     public CompiledPalette(CompiledPalette other, Palette... palettes) {
         this.palette.putAll(other.palette);
-        this.damagedToBlock.putAll(other.damagedToBlock);
         this.information.putAll(other.information);
         addPalettes(palettes);
     }
@@ -39,6 +38,7 @@ public class CompiledPalette {
         return idx;
     }
 
+    /** 展开权重表，解析别名并登记带有额外数据的字符。 */
     private void addPalettes(Palette[] palettes) {
         // First add the straight palette entries
         for (Palette p : palettes) {
@@ -97,10 +97,6 @@ public class CompiledPalette {
 
         for (Palette p : palettes) {
             if (p != null) {
-                for (Map.Entry<BlockState, BlockState> entry : p.getDamaged().entrySet()) {
-                    BlockState c = entry.getKey();
-                    damagedToBlock.put(c, entry.getValue());
-                }
                 for (Map.Entry<Character, Palette.PE> entry : p.getPalette().entrySet()) {
                     Palette.PE pe = entry.getValue();
                     if (pe.info().isSpecial()) {
@@ -212,10 +208,6 @@ public class CompiledPalette {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
-    }
-
-    public BlockState canBeDamagedToIronBars(BlockState b) {
-        return damagedToBlock.get(b);
     }
 
     public Palette.Info getInfo(Character c) { return information.get(c); }

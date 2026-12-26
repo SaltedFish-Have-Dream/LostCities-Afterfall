@@ -28,7 +28,6 @@ public class Palette implements ILostCityAsset {
 
     private final ResourceLocation name;
     private final Map<Character, PE> palette = new HashMap<>();
-    private final Map<BlockState, BlockState> damaged = new HashMap<>();
 
     public Palette(PaletteRE object) {
         name = object.getRegistryName();
@@ -39,9 +38,9 @@ public class Palette implements ILostCityAsset {
         this.name = new ResourceLocation(LostCities.MODID, name);
     }
 
+    /** 合并字符映射，局部调色板可以覆盖同名项。 */
     public void merge(Palette other) {
         palette.putAll(other.palette);
-        damaged.putAll(other.damaged);
     }
 
     @Override
@@ -54,21 +53,14 @@ public class Palette implements ILostCityAsset {
         return name;
     }
 
-    public Map<BlockState, BlockState> getDamaged() {
-        return damaged;
-    }
-
     public Map<Character, PE> getPalette() {
         return palette;
     }
 
+    /** 解析材质、变体、引用和加权方块，旧损毁字段仅留在资源数据中。 */
     public void parsePaletteArray(PaletteRE paletteRE) {
         for (PaletteEntry entry : paletteRE.getPaletteEntries()) {
             Character c = entry.getChr().charAt(0);
-            BlockState dmg = null;
-            if (entry.getDamaged() != null) {
-                dmg = Tools.stringToState(entry.getDamaged());
-            }
             Info info = new Info(entry.getMob(), entry.getLoot(), entry.getTorch() == null ? false : entry.getTorch(),
                     entry.getTag());
 
@@ -76,20 +68,12 @@ public class Palette implements ILostCityAsset {
                 String block = entry.getBlock();
                 BlockState state = Tools.stringToState(block);
                 palette.put(c, new PE(state, info));
-                if (dmg != null) {
-                    damaged.put(state, dmg);
-                }
             } else if (entry.getVariant() != null) {
                 String variantName = entry.getVariant();
                 MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
                 ServerLevel level = server.getLevel(Level.OVERWORLD);
                 Variant variant = AssetRegistries.VARIANTS.getOrThrow(level, variantName);
                 List<Pair<Integer, BlockState>> blocks = variant.getBlocks();
-                if (dmg != null) {
-                    for (Pair<Integer, BlockState> pair : blocks) {
-                        damaged.put(pair.getRight(), dmg);
-                    }
-                }
                 addMappingViaState(c, blocks, info);
             } else if (entry.getFrompalette() != null) {
                 String value = entry.getFrompalette();
@@ -102,9 +86,6 @@ public class Palette implements ILostCityAsset {
                     String block = ob.block();
                     BlockState state = Tools.stringToState(block);
                     blocks.add(Pair.of(f, state));
-                    if (dmg != null) {
-                        damaged.put(state, dmg);
-                    }
                 }
                 addMappingViaState(c, blocks, info);
             } else {
