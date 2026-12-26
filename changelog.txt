@@ -1,3 +1,7 @@
+1.20-7.5.13-afterfall.27:
+- Chunk generation now allocates write buffers only for touched sections and releases them after the last commit.
+- /lostcities stats reports recent generation percentiles. Operators can start, stop and reset detailed timing and allocation measurements for the current dimension.
+
 1.20-7.5.13-afterfall.26:
 - New chunks keep their designed buildings. All profiles now skip Lost Cities blast damage, debris, building truncation, rubble, random roadside leaves and wall vines.
 - Removed the Damage page and related profile options. Use weighted palettes and building or part variants for weathering. Existing chunks are unchanged.

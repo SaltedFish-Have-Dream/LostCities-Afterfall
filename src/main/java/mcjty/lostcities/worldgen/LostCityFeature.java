@@ -5,6 +5,7 @@ import mcjty.lostcities.config.LostCityProfile;
 import mcjty.lostcities.config.ProfileSetup;
 import mcjty.lostcities.setup.Config;
 import mcjty.lostcities.setup.ForgeEventHandlers;
+import mcjty.lostcities.varia.Statistics;
 import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceKey;
@@ -45,11 +46,13 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
         super(NoneFeatureConfiguration.CODEC);
     }
 
+    /** 仅统计真实的主生成调用，空维度和虚空群系不进入结果。 */
     @Override
     public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
         WorldGenLevel level = context.level();
         if (level instanceof WorldGenRegion region) {
-            return runWithDimensionInfo(level, diminfo -> {
+            // 持锁期间使用同一个维度实例和本次调用的样本。
+            return runWithDimensionInfo(level, true, (diminfo, sample) -> {
                 ChunkPos center = region.getCenter();
                 Holder<Biome> biome = region.getBiome(center.getMiddleBlockPosition(60));
                 if (biome.is(Tags.Biomes.IS_VOID)) {
@@ -58,8 +61,17 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
 
                 int chunkX = center.x;
                 int chunkZ = center.z;
+                LostCityTerrainFeature feature = diminfo.getFeature();
                 try {
-                    diminfo.getFeature().generate(region, region.getChunk(chunkX, chunkZ));
+                    long start = System.nanoTime();
+                    boolean success = false;
+                    try {
+                        feature.generate(region, region.getChunk(chunkX, chunkZ), sample);
+                        success = true;
+                    } finally {
+                        // 在记录报错日志前结束测量，失败不会混入成功分位数。
+                        feature.getStatistics().complete(start, sample, success);
+                    }
                 } catch (Exception e) {
                     LostCities.getLogger().error("Error generating chunk {},{}: {}", chunkX, chunkZ, e.getMessage(), e);
                     e.printStackTrace();
@@ -82,17 +94,28 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
      * dimension may generate concurrently. Cleanup waits for all active generation calls.</p>
      */
     public boolean runWithDimensionInfo(WorldGenLevel world, GenerationAction action) {
+        // 附属生成器共用锁和生命周期，独立于主区块采样。
+        return runWithDimensionInfo(world, false, (info, sample) -> action.generate(info));
+    }
+
+    /** 记录生命周期锁之前的时间，并在取得维度实例后查找对应的采样窗口。 */
+    private boolean runWithDimensionInfo(WorldGenLevel world, boolean primary, MeasuredAction action) {
+        long entry = primary ? System.nanoTime() : 0;
         lockCurrentLifecycleForReading();
         try {
+            long acquired = primary ? System.nanoTime() : 0;
             IDimensionInfo diminfo = getOrCreateDimensionInfo(world);
             if (diminfo == null) {
                 return false;
             }
+            Statistics.Sample sample = primary ? diminfo.getFeature().getStatistics().begin(entry, acquired) : null;
             if (world instanceof WorldGenRegion region) {
                 ChunkPos center = region.getCenter();
-                return runWithChunkNeighborhoodLocks(world.getLevel().dimension(), center.x, center.z, () -> action.generate(diminfo));
+                // 邻域加锁顺序和动作执行范围保持不变。
+                return runWithChunkNeighborhoodLocks(world.getLevel().dimension(), center.x, center.z,
+                        sample, () -> action.generate(diminfo, sample));
             }
-            return action.generate(diminfo);
+            return action.generate(diminfo, sample);
         } finally {
             lifecycleLock.readLock().unlock();
         }
@@ -103,7 +126,15 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
         boolean generate(IDimensionInfo dimensionInfo);
     }
 
-    private boolean runWithChunkNeighborhoodLocks(ResourceKey<Level> dimension, int chunkX, int chunkZ, GenerationActionWithoutInfo action) {
+    @FunctionalInterface
+    private interface MeasuredAction {
+        /** 在维度读锁保护下运行，未开启采样时不创建样本。 */
+        boolean generate(IDimensionInfo info, @Nullable Statistics.Sample sample);
+    }
+
+    /** 分离锁申请耗时和锁内生成耗时，不对每个锁逐个采样。 */
+    private boolean runWithChunkNeighborhoodLocks(ResourceKey<Level> dimension, int chunkX, int chunkZ,
+                                                   @Nullable Statistics.Sample sample, GenerationActionWithoutInfo action) {
         int[] stripes = new int[9];
         int count = 0;
         for (int dx = -1; dx <= 1; dx++) {
@@ -122,10 +153,12 @@ public class LostCityFeature extends Feature<NoneFeatureConfiguration> {
             }
         }
         Arrays.sort(stripes, 0, count);
+        long start = sample == null ? 0 : System.nanoTime();
         for (int i = 0; i < count; i++) {
             generationLocks[stripes[i]].lock();
         }
         try {
+            if (sample != null) sample.end(Statistics.Phase.NEIGHBORS, start);
             return action.generate();
         } finally {
             for (int i = count - 1; i >= 0; i--) {

@@ -22,6 +22,7 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 
 public class Spheres {
 
+    /** 球体生成使用独立批次，离开前提交并恢复外层驱动器。 */
     public static void generateSpheres(LostCityTerrainFeature feature, WorldGenRegion region, ChunkAccess chunk) {
         IDimensionInfo provider = feature.provider;
         LostCityProfile profile = feature.profile;
@@ -30,11 +31,11 @@ public class Spheres {
         if (profile.isSpace() || profile.isSpheres()) {
             LevelAccessor oldRegion = driver.getRegion();
             ChunkAccess oldChunk = driver.getPrimer();
-            driver.setPrimer(region, chunk);
             int chunkX = chunk.getPos().x;
             int chunkZ = chunk.getPos().z;
             ChunkCoord coord = new ChunkCoord(provider.getType(), chunkX, chunkZ);
             try {
+                driver.setPrimer(region, chunk);
                 CitySphere sphere = CitySphere.getCitySphere(coord, provider);
                 CitySphere.initSphere(sphere, provider);   // Make sure city sphere information is complete
                 if (sphere.isEnabled()) {
@@ -50,7 +51,7 @@ public class Spheres {
                     Monorails.generateMonorails(feature, info);
                 }
 
-                driver.actuallyGenerate(chunk);
+                driver.finish(chunk);
             } finally {
                 driver.setPrimer(oldRegion, oldChunk);
             }

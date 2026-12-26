@@ -208,11 +208,16 @@ public class LostCityTerrainFeature {
 
     /** 在当前区块内完成地形、建筑和交通铺设，提交后再修复边界。 */
     public void generate(WorldGenRegion region, ChunkAccess chunk) {
-        long start = System.currentTimeMillis();
+        generate(region, chunk, null);
+    }
+
+    /** 主特征传入可选的调用样本，预览和外部调用不混入实际生成统计。 */
+    void generate(WorldGenRegion region, ChunkAccess chunk, Statistics.Sample sample) {
         int chunkX = chunk.getPos().x;
         int chunkZ = chunk.getPos().z;
 
         try (GenerationContext.Scope ignored = GenerationContext.open(region, provider.getSeed(), provider.getType(), chunkX, chunkZ)) {
+            GenerationContext.current().setSample(sample);
             ChunkPartData.Tracker partTracker = profile.EDITMODE
                     ? new ChunkPartData.Tracker(chunk.getMinBuildHeight(), chunk.getMaxBuildHeight()) : null;
             if (partTracker != null) {
@@ -225,8 +230,11 @@ public class LostCityTerrainFeature {
             try {
                 getDriver().setPrimer(region, chunk);
 
+                long start = sample == null ? 0 : System.nanoTime();
                 ChunkHeightmap heightmap = getHeightmap(coord, provider.getWorld());
+                if (sample != null) start = sample.end(Statistics.Phase.HEIGHT, start);
                 BuildingInfo info = BuildingInfo.getBuildingInfo(coord, provider);
+                if (sample != null) sample.end(Statistics.Phase.PLAN, start);
 
                 // @todo this setup is not very clean
                 CityStyle cityStyle = info.getCityStyle();
@@ -242,11 +250,18 @@ public class LostCityTerrainFeature {
                     doCity = !v;
                 }
 
+                if (sample != null) {
+                    // 使用已确定的规划结果分类，不为统计额外查询地形或邻区。
+                    sample.scene(partTracker != null ? Statistics.Phase.EDIT
+                            : !doCity || info.isNaturalLot() ? Statistics.Phase.OUTSIDE
+                            : info.hasBuilding ? Statistics.Phase.BUILDING : Statistics.Phase.STREET);
+                }
                 if (doCity) {
-                    doCityChunk(info, heightmap, chunk);
+                    doCityChunk(info, heightmap, chunk, sample);
                 } else {
-                    // We already have a prefilled core chunk (as generated from doCoreChunk)
+                    start = sample == null ? 0 : System.nanoTime();
                     doNormalChunk(info, heightmap);
+                    if (sample != null) sample.end(Statistics.Phase.TERRAIN, start);
                 }
 
                 if (profile.isSpace() || profile.isSpheres()) {
@@ -282,20 +297,19 @@ public class LostCityTerrainFeature {
                 }
                 fixTorches(info);
 
-                getDriver().actuallyGenerate(chunk);
+                getDriver().finish(chunk);
             } finally {
                 getDriver().setPrimer(oldRegion, oldChunk);
             }
+            long fixStart = sample == null ? 0 : System.nanoTime();
             ChunkFixer.fix(provider, coord);
+            if (sample != null) sample.end(Statistics.Phase.FIX, fixStart);
             if (partTracker != null) {
                 List<EditModeData.PartData> parts = partTracker.finish(chunk);
                 ServerLevel level = region.getLevel();
                 // 编辑指令依赖的部件索引只在服务端主线程更新。
                 level.getServer().execute(() -> EditModeData.getData(level).recordParts(coord, parts));
             }
-        } finally {
-            long time = System.currentTimeMillis() - start;
-            statistics.addTime(time);
         }
     }
 
@@ -801,13 +815,15 @@ public class LostCityTerrainFeature {
     }
 
     /** 按规划生成城市地块，保留道路装饰和资源定义的附属物。 */
-    private void doCityChunk(BuildingInfo info, ChunkHeightmap heightmap, ChunkAccess chunk) {
+    private void doCityChunk(BuildingInfo info, ChunkHeightmap heightmap, ChunkAccess chunk, Statistics.Sample sample) {
+        long terrainStart = sample == null ? 0 : System.nanoTime();
         boolean building = info.hasBuilding;
         // 园区自然空地跳过平整、铺装和造景，铁路仍由外层统一生成。
         if (info.isNaturalLot()) {
             if (info.getHighwayXLevel() >= 0 || info.getHighwayZLevel() >= 0) {
                 Highways.generateHighways(this, info);
             }
+            if (sample != null) sample.end(Statistics.Phase.TERRAIN, terrainStart);
             return;
         }
 
@@ -845,15 +861,19 @@ public class LostCityTerrainFeature {
             }
         }
 
+        if (sample != null) sample.end(Statistics.Phase.TERRAIN, terrainStart);
         int chunkX = info.coord.chunkX();
         int chunkZ = info.coord.chunkZ();
         LostCityEvent.PreGenCityChunkEvent event = new LostCityEvent.PreGenCityChunkEvent(provider.getWorld(), LostCities.lostCitiesImp, chunkX, chunkZ, getDriver().getPrimer());
         if (!MinecraftForge.EVENT_BUS.post(event)) {
+            long placementStart = sample == null ? 0 : System.nanoTime();
             if (building) {
                 generateBuilding(info, heightmap, chunk);
             } else {
                 generateStreet(info, heightmap);
             }
+            // 含附加部件的中间提交，不能再与提交耗时相加。
+            if (sample != null) sample.end(Statistics.Phase.PLACEMENT, placementStart);
         }
         LostCityEvent.PostGenCityChunkEvent postevent = new LostCityEvent.PostGenCityChunkEvent(provider.getWorld(), LostCities.lostCitiesImp, chunkX, chunkZ, getDriver().getPrimer());
         MinecraftForge.EVENT_BUS.post(postevent);

@@ -1,6 +1,7 @@
 package mcjty.lostcities.worldgen;
 
 import mcjty.lostcities.editor.ChunkPartData;
+import mcjty.lostcities.varia.Statistics;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
@@ -25,6 +26,18 @@ public final class GenerationContext {
     private char street;
     private ChunkPartData.Tracker partTracker;
     private ChunkDriver driver;
+    private Statistics.Sample sample;
+
+    /** 非实际区块生成的导图、规划预览和球体通道不参与主通道的统计。 */
+    public static Statistics.Sample sample() {
+        GenerationContext context = CURRENT.get();
+        return context == null ? null : context.sample;
+    }
+
+    /** 样本只属于本次上下文，不挂到可复用的线程缓冲上。 */
+    void setSample(Statistics.Sample sample) {
+        this.sample = sample;
+    }
 
     private GenerationContext(int paletteSeed) {
         this(paletteSeed, new ScratchBuffers(), null);

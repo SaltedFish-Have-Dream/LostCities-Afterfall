@@ -10,6 +10,7 @@ import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.varia.Counter;
 import mcjty.lostcities.varia.TimedCache;
 import mcjty.lostcities.varia.Tools;
+import mcjty.lostcities.worldgen.GenerationContext;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.district.DistrictPlanner;
 import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
@@ -136,6 +137,7 @@ public class MultiChunk {
 
         Random rotations = null;
         List<Reservation> reservations = null;
+        var sample = GenerationContext.sample();
         for (Candidate candidate : candidates) {
             MultiBuilding mb = candidate.building;
             // 规划区域为正方形，任一边超出区域时换向也无法容纳。
@@ -163,6 +165,7 @@ public class MultiChunk {
             boolean alternate = mb.allowsRotation() && mb.getDimX() != mb.getDimZ();
             int attempts = settings.attempts();
             for (int att = 0 ; att < attempts ; att++) {
+                if (sample != null) sample.attempt();
                 int turn = alternate ? firstTurn + att : firstTurn;
                 ILostCityMultiBuilding layout = mb.layout(turn);
                 int x = rand.nextInt(areasize - layout.getDimX() + 1);
@@ -217,6 +220,8 @@ public class MultiChunk {
         if (budget > 0 && rectangular && (chosen == null || chosen.frontage() != PlannedRoadType.PRIMARY)
                 && lot.x + original.getDimZ() <= areasize && lot.z + original.getDimX() <= areasize) {
             budget--;
+            var sample = GenerationContext.sample();
+            if (sample != null) sample.attempt();
             MultiBuilding.Layout swapped = streets.inspect(mb, lot.turn + 1, lot.x, lot.z);
             if (swapped != null && (chosen == null || swapped.frontage().compareTo(chosen.frontage()) > 0)
                     && canPlaceBuilding(topleft, provider, provider.getProfile(), lot.style, swapped,
@@ -249,6 +254,7 @@ public class MultiChunk {
         while (IntMath.gcd(step, positions) != 1) step--;
         int shapes = rectangular ? 2 : 1;
         boolean pinned = mb.placement().entrance() != null;
+        var sample = GenerationContext.sample();
         for (int i = 0; i < positions * shapes && budget > 0; i++) {
             if (i % shapes == 0) index = (index + step) % positions;
             int turn = lot.turn + i % shapes;
@@ -258,6 +264,7 @@ public class MultiChunk {
             int z = index / columns;
             if (x == lot.x && z == lot.z) continue;
             budget--;
+            if (sample != null) sample.attempt();
             if (buildingGrid[x][z] != null) continue;
             // 指定门位只需少量查表，先筛道路。整面临街则先排除放不下整栋的地块。
             MultiBuilding.Layout chosen = pinned ? streets.inspect(mb, turn, x, z) : null;

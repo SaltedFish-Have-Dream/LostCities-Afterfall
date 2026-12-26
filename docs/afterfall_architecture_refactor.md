@@ -47,7 +47,7 @@
 
 [DefaultDimensionInfo](../src/main/java/mcjty/lostcities/worldgen/DefaultDimensionInfo.java#L62) 已拥有分区、路网、高速规划器。区块计划、风格、群系、铁路、部分建筑决策仍由各类静态持有。[ChunkCoord](../src/main/java/mcjty/lostcities/varia/ChunkCoord.java) 只含维度键和坐标。同名维度跨世界切换时，旧静态数据的隔离依靠清理时机。
 
-[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L204) 在服务端启动和停止时清理多项静态状态。[LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L217) 在另一条生命周期路径关闭维度服务和重置资源。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L246) 也调用了多项静态清理。这些入口需要分别核对，不能假定一次清理覆盖所有任务。现阶段只确认了所有权分散及部分表没有容量上限，尚无堆分析证据证明存在内存泄漏。
+[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L204) 在服务端启动和停止时清理多项静态状态。[LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L250) 在另一条生命周期路径关闭维度服务和重置资源。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L246) 也调用了多项静态清理。这些入口需要分别核对，不能假定一次清理覆盖所有任务。现阶段只确认了所有权分散及部分表没有容量上限，尚无堆分析证据证明存在内存泄漏。
 
 ## 3. 目标调用关系
 
@@ -105,7 +105,7 @@ flowchart TD
 - 先从 `BuildingInfo.computeChunkCharacteristics` 提取单体选择与朝向，再提取区块特征协调。保留 `BuildingInfo` 原有入口转发，等命令、地图、API 和生成调用点迁完再删除内部转发。不要把同一批静态方法整体搬到另一个大类。
 - 保留 [CharacteristicsEvent](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L477) 的可修改对象、触发位置及事后校验。监听器替换建筑后应清除失效的朝向。允许缓存的结果才经 `Staged` 发布，结构未知时沿用现有重算语义。
 - 组合楼的物理西北角用于占地，模板 `(0,0)` 经旋转后的区块负责共享楼层和调色板。保留组合楼预留、重试次数、单体临街抽签、邻居独立性判断顺序及 V5.1.1 的住宅权重与孤立片区禁入规则。
-- [LostCityTerrainFeature.generate](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L210) 继续持有写入顺序。保留生成上下文、城市前后事件、铁路、火把、实际写块、驱动器恢复、区块修复和编辑记录的先后关系。`afterfall.26` 已[移除原生做旧和爆炸阶段](afterfall_performance_plan.md#p2-退役原生做旧与爆炸)。暂不引入区块内部并行写入。
+- [LostCityTerrainFeature.generate](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L215) 继续持有写入顺序。保留生成上下文、城市前后事件、铁路、火把、实际写块、驱动器恢复、区块修复和编辑记录的先后关系。`afterfall.26` 已[移除原生做旧和爆炸阶段](afterfall_performance_plan.md#p2-退役原生做旧与爆炸)。`afterfall.27` 已区分中间提交和最终释放，详见[统计口径及同种子对照](afterfall_performance_plan.md)。暂不引入区块内部并行写入。
 
 ## 4. 缓存、并发和世界生命周期
 
@@ -118,7 +118,7 @@ flowchart TD
 | [中心网格与迁移](../src/main/java/mcjty/lostcities/worldgen/district/LocalCityCenters.java#L40) 各 2,048，几何和降级决定各 16,384，园区网格 4,096、结果 16,384 | 已按维度有界，保持容量和懒计算。只增加按需统计 | 淘汰后原址、新址、等权裁决、碎片结果逐格一致 |
 | [原始道路布局](../src/main/java/mcjty/lostcities/worldgen/street/HierarchicalStreetPlanner.java#L40) 4,096 槽、[内街快照](../src/main/java/mcjty/lostcities/worldgen/street/StreetAccess.java#L44) 1,024 槽 | 保留按完整坐标核对和原子发布。槽冲突只会引发重算 | 不改成全局锁或每区块一份道路图。跨街区和桥头复查 |
 | `ChunkPlanner`、`City` 风格、`BiomeInfo`、`MultiChunk` 等静态定时缓存 | 按维度迁移，先保持各自键、有效期与使用中保护。清除全局预览重置依赖 | 活跃计划不可被换掉。不要在同一批同时更改键、失效策略和随机数 |
-| [基础高度与在途采样](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L702) 已属于地形生成器 | 保留同一采样格并发请求合并和异常清理。将规划用原始高度与本次写入用的地形修整结果分开传递 | 某些模式仍会[写回高度](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L531)。先保留现行模式行为，V5.2 只读取稳定原始高度 |
+| [基础高度与在途采样](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L716) 已属于地形生成器 | 保留同一采样格并发请求合并和异常清理。将规划用原始高度与本次写入用的地形修整结果分开传递 | 某些模式仍会[写回高度](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L545)。先保留现行模式行为，V5.2 只读取稳定原始高度 |
 | [铁路](../src/main/java/mcjty/lostcities/worldgen/lost/Railway.java#L334) 按区块静态缓存，含无铁路结果 | 优先迁移所有权。在确认无写回的路径上试验限容，先量化命中与保留量 | `BLOCK_RAILWAY` 会由 [建筑碰撞处理](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1137) 写回 `NOTHING`。直接淘汰可能让铁路重新出现 |
 | [散落建筑](../src/main/java/mcjty/lostcities/worldgen/gen/Scattered.java#L38) 按维度、种子、区域保存计划，包含无效结果 | 先隔离到维度。记录正负命中、区域数和构造开销，确认只依赖稳定输入后再限容 | 计算会读楼栋和高度。部分区域重新抽签可造成跨区块建筑断裂 |
 | [结构避让](../src/main/java/mcjty/lostcities/worldgen/lost/StructureAvoidance.java#L71) 按整栋占地共享决定 | 维度内保留整栋一致决定，首轮不增加容量淘汰。单块未知结果继续走 `Staged` | 整栋检查会跳过当前区域中不可读的结构引用，和单块 `UNKNOWN` 处理不同。另一子块重算时可见范围可能不同 |
@@ -131,7 +131,7 @@ flowchart TD
 
 ### 4.2 线程和退出顺序
 
-1. [生成入口](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L84) 持生命周期读锁，真实区块生成再对 3×3 邻域的锁条带去重、排序加锁，逆序释放。保留 4,096 条带和阶段锁，先测等待时间。禁止从低阶段回调高阶段或在持锁时等待需要同一把锁的任务。
+1. [生成入口](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L102) 持生命周期读锁，真实区块生成再对 3×3 邻域的锁条带去重、排序加锁，逆序释放。保留 4,096 条带和阶段锁，先测等待时间。禁止从低阶段回调高阶段或在持锁时等待需要同一把锁的任务。
 2. [GenerationContext](../src/main/java/mcjty/lostcities/worldgen/GenerationContext.java) 跟随当前生成调用。`DefaultDimensionInfo.getWorld()` 优先读取当前线程上下文，缺失时回退到可被 `setWorld` 更新的字段。长期规划状态只保留稳定的维度服务、种子和设置。结构检查显式接收本次区域，禁止异步任务捕获临时 `WorldGenRegion`、驱动器或编辑跟踪器。保留无世界的 GUI 回退。
 3. 高速服务在 [读取结果前等待 prepare](../src/main/java/mcjty/lostcities/worldgen/highway/HighwayPlanningService.java#L42)，工作线程还会读取城市等级。等级计算不得依赖最终高速或建筑。关闭时先阻止新请求并取消地图任务，允许已进入的生成调用和依赖任务有序结束，再关闭服务、解除维度引用并失效资源。避免在生命周期写锁内等待需要该锁的任务。仅调用线程池 `shutdown()` 不能证明所有任务已结束。
 4. 服务端停止、同进程切换世界、维度卸载、配置或资源失效、GUI 刷新分别核对。规范化统一、可重复调用的关闭入口。地图任务继续验证所属维度实例，预览只清自己的状态。资源重载若当前不支持在线切换，继续采用重启生效的约定。

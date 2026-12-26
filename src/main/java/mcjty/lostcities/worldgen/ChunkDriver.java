@@ -1,6 +1,7 @@
 package mcjty.lostcities.worldgen;
 
 import mcjty.lostcities.editor.ChunkPartData;
+import mcjty.lostcities.varia.Statistics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.LevelAccessor;
@@ -15,6 +16,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 import javax.annotation.Nullable;
+import java.util.Arrays;
 import java.util.function.Predicate;
 
 import static net.minecraft.world.level.chunk.LevelChunkSection.*;
@@ -25,11 +27,11 @@ public class ChunkDriver {
     private ChunkAccess primer;
     private final BlockPos.MutableBlockPos current = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-//    private final Long2ObjectOpenHashMap<BlockState> cache = new Long2ObjectOpenHashMap<>();
     private SectionCache cache;
     private int cx;
     private int cz;
 
+    /** 绑定一个新的独立写入批次。解绑时也释放异常中断后残留的区段引用。 */
     public void setPrimer(LevelAccessor region, ChunkAccess primer) {
         this.region = region;
         this.primer = primer;
@@ -37,13 +39,34 @@ public class ChunkDriver {
             cache = new SectionCache(region, primer.getPos().x << 4, primer.getPos().z << 4);
             this.cx = primer.getPos().x;
             this.cz = primer.getPos().z;
+        } else {
+            cache = null;
         }
     }
 
+    /** 中间提交。附加部件必须从已写入的世界重新读取方块。 */
     public void actuallyGenerate(ChunkAccess chunk) {
-        BulkSectionAccess bulk = new BulkSectionAccess(region);
-        cache.generate(bulk);
-        bulk.close();
+        commit(chunk);
+        cache.clear();
+    }
+
+    /** 最终提交。后续不再读写这一批，直接释放，避免重新分配空缓冲。 */
+    public void finish(ChunkAccess chunk) {
+        try {
+            commit(chunk);
+        } finally {
+            cache = null;
+        }
+    }
+
+    /** 先按原有区段和方块顺序写入，再更新四类高度图。 */
+    private void commit(ChunkAccess chunk) {
+        Statistics.Sample sample = GenerationContext.sample();
+        long start = sample == null ? 0 : System.nanoTime();
+        // 写块异常时也必须释放所有已取得的区段。
+        try (BulkSectionAccess bulk = new BulkSectionAccess(region)) {
+            cache.generate(bulk);
+        }
 
         BlockState bedrock = Blocks.BEDROCK.defaultBlockState();
         for (int x = 0 ; x < 16 ; x++) {
@@ -57,8 +80,9 @@ public class ChunkDriver {
                 }
             }
         }
-
-        cache.clear();
+        if (sample != null) {
+            sample.committed(start, cache.allocated);
+        }
     }
 
     private void setBlock(BlockPos p, BlockState state) {
@@ -394,114 +418,100 @@ public class ChunkDriver {
         }
     }
 
-    private static class S {
+    /** 每个已访问的区段只有一份方块数组，纯空气写入仍遵循原有提交规则。 */
+    private static final class S {
         private final BlockState[] section = new BlockState[SECTION_SIZE];
         private boolean isEmpty = true;
     }
 
-    private static class SectionCache {
+    /** 当前区块的写入缓冲，未分配的区段等价于所有槽均为空引用。 */
+    private static final class SectionCache {
         private final int minY;
-        private final int maxY;
         private final int cx;
         private final int cz;
         private final S[] cache;
+        private int allocated;
         private final int[][] heightmap = new int[16][16];
 
+        /** 仅创建区段索引和高度图，地表附近的操作无需分配整座世界高度。 */
         private SectionCache(LevelAccessor level, int cx, int cz) {
             minY = level.getMinBuildHeight();
-            maxY = level.getMaxBuildHeight();
             this.cx = cx;
             this.cz = cz;
-            cache = new S[(maxY - minY) / SECTION_HEIGHT];
-            clear();
+            cache = new S[(level.getMaxBuildHeight() - minY) / SECTION_HEIGHT];
+            resetHeights();
         }
 
-        // Puts a range of blockstates starting at pos and ending at y2 (inclusive)
+        /** 首次写入时分配。读取后回填和显式写空气都需要真实的缓存槽。 */
+        private S writable(int index) {
+            S section = cache[index];
+            if (section == null) {
+                cache[index] = section = new S();
+                allocated++;
+            }
+            return section;
+        }
+
+        /** 覆盖闭区间，含起止两端的方块。 */
         private void putRange(int x, int z, int y1, int y2, BlockState state) {
-            if (state == null) {
+            putRange(x, z, y1, y2, state, null);
+        }
+
+        /** 按区段递增处理闭区间。条件写入只检查已有值，未缓存的格子不能当成空气。 */
+        private void putRange(int x, int z, int y1, int y2, BlockState state, @Nullable Predicate<BlockState> test) {
+            if (state == null || y1 > y2) {
                 return;
             }
-            int ystart = y1;
-            int px = x & 0xf;
-            int pz = z & 0xf;
-            boolean isAir = state.isAir();
+            int px = x & 15;
+            int pz = z & 15;
+            boolean air = state.isAir();
             boolean dirty = false;
-            while (y1 <= y2) {
-                int sectionIdx = (y1 - minY) / SECTION_HEIGHT;
-                int idx = (px << 8) + ((y1 & 0xf) << 4) + pz;
-
-                if (cache[sectionIdx].section[idx] != state) {
+            int y = y1;
+            while (y <= y2) {
+                int si = (y - minY) / SECTION_HEIGHT;
+                // 保留原来的列内顺序，谓词可能同时记录编辑快照。
+                int end = Math.min(y2, minY + (si + 1) * SECTION_HEIGHT - 1);
+                S section = test == null ? writable(si) : cache[si];
+                if (section == null) {
+                    y = end + 1;
+                    continue;
+                }
+                int idx = (px << 8) + ((y & 15) << 4) + pz;
+                for (; y <= end; y++, idx += SECTION_WIDTH) {
+                    BlockState old = section.section[idx];
+                    if (old == state || (test != null && (old == null || !test.test(old)))) {
+                        continue;
+                    }
                     dirty = true;
-                    cache[sectionIdx].section[idx] = state;
-                    if (!isAir) {
-                        cache[sectionIdx].isEmpty = false;
+                    section.section[idx] = state;
+                    if (!air) {
+                        section.isEmpty = false;
                     }
                 }
-                y1++;
             }
-
-            // Now update the heightmap
+            // 即使只更新了范围的一部分，也沿用原来的高度上界和回扫起点。
             if (dirty) {
-                if (!isAir) {
-                    if (heightmap[px][pz] < y2) {
-                        heightmap[px][pz] = y2;
-                    }
+                if (air) {
+                    fixHeightmapForAir(y1, px, pz);
                 } else {
-                    // If state is air we need to recalculate the heightmap
-                    fixHeightmapForAir(ystart, px, pz);
+                    heightmap[px][pz] = Math.max(heightmap[px][pz], y2);
                 }
             }
         }
 
-        // Puts a range of blockstates starting at pos and ending at y2 (inclusive)
-        private void putRange(int x, int z, int y1, int y2, BlockState state, Predicate<BlockState> test) {
-            if (state == null) {
-                return;
-            }
-            int ystart = y1;
-            int px = x & 0xf;
-            int pz = z & 0xf;
-            boolean isAir = state.isAir();
-            boolean dirty = false;
-            while (y1 <= y2) {
-                int sectionIdx = (y1 - minY) / SECTION_HEIGHT;
-                int idx = (px << 8) + ((y1 & 0xf) << 4) + pz;
-
-                BlockState st = cache[sectionIdx].section[idx];
-                if (st != state && st != null && test.test(st)) {
-                    dirty = true;
-                    cache[sectionIdx].section[idx] = state;
-                    if (!isAir) {
-                        cache[sectionIdx].isEmpty = false;
-                    }
-                }
-                y1++;
-            }
-
-            // Now update the heightmap
-            if (dirty) {
-                if (!isAir) {
-                    if (heightmap[px][pz] < y2) {
-                        heightmap[px][pz] = y2;
-                    }
-                } else {
-                    // If state is air we need to recalculate the heightmap
-                    fixHeightmapForAir(ystart, px, pz);
-                }
-            }
-        }
-
+        /** 写入单格或回填一次世界读取，维护列顶高度。 */
         private void put(BlockPos pos, BlockState state) {
             int sectionIdx = (pos.getY() - minY) / SECTION_HEIGHT;
             int px = pos.getX() & 0xf;
             int pz = pos.getZ() & 0xf;
             int idx = (px << 8) + ((pos.getY() & 0xf) << 4) + pz;
-            if (cache[sectionIdx].section[idx] == state) {
+            S section = writable(sectionIdx);
+            if (section.section[idx] == state) {
                 return;
             }
-            cache[sectionIdx].section[idx] = state;
+            section.section[idx] = state;
             if (!state.isAir()) {
-                cache[sectionIdx].isEmpty = false;
+                section.isEmpty = false;
                 if (heightmap[px][pz] < pos.getY()) {
                     heightmap[px][pz] = pos.getY();
                 }
@@ -511,13 +521,15 @@ public class ChunkDriver {
             }
         }
 
+        /** 只在已有缓冲中向下查找非空气方块，不能为回扫创建区段。 */
         private void fixHeightmapForAir(int y1, int px, int pz) {
             if (heightmap[px][pz] >= y1) {
                 int y = Math.max(heightmap[px][pz], y1);
                 while (y >= minY) {
                     int si = (y - minY) / SECTION_HEIGHT;
                     int i = (px << 8) + ((y & 0xf) << 4) + pz;
-                    BlockState st = cache[si].section[i];
+                    S section = cache[si];
+                    BlockState st = section == null ? null : section.section[i];
                     if (st != null && !st.isAir()) {
                         heightmap[px][pz] = y;
                         return;
@@ -528,17 +540,20 @@ public class ChunkDriver {
             }
         }
 
+        /** 返回空引用表示尚未读取，由调用方决定是否查询世界。 */
         @Nullable
         private BlockState get(BlockPos pos) {
             int sectionIdx = (pos.getY() - minY) / SECTION_HEIGHT;
             int idx = ((pos.getX() & 0xf) << 8) + ((pos.getY() & 0xf) << 4) + ((pos.getZ() & 0xf));
-            return cache[sectionIdx].section[idx];
+            S section = cache[sectionIdx];
+            return section == null ? null : section.section[idx];
         }
 
+        /** 按区段从低到高提交，保留原来的 X、Y、Z 遍历顺序。 */
         private void generate(BulkSectionAccess bulk) {
-            for (int si = 0 ; si < (maxY - minY) / SECTION_HEIGHT ; si++) {
+            for (int si = 0; si < cache.length; si++) {
                 S c = cache[si];
-                if (!c.isEmpty) {
+                if (c != null && !c.isEmpty) {
                     int cy = si * SECTION_HEIGHT + minY;
                     LevelChunkSection section = bulk.getSection(new BlockPos(cx, cy, cz));
                     if (section == null) {
@@ -559,14 +574,17 @@ public class ChunkDriver {
             }
         }
 
+        /** 中间提交后丢弃所有已访问的区段，包括只读或只写空气的区段。 */
         private void clear() {
-            for (int si = 0 ; si < (maxY - minY) / SECTION_HEIGHT ; si++) {
-                cache[si] = new S();
-            }
-            for (int x = 0 ; x < 16 ; x++) {
-                for (int z = 0 ; z < 16 ; z++) {
-                    heightmap[x][z] = Integer.MIN_VALUE;
-                }
+            Arrays.fill(cache, null);
+            allocated = 0;
+            resetHeights();
+        }
+
+        /** 空列使用独立哨兵，不能与负高度或世界下界混淆。 */
+        private void resetHeights() {
+            for (int[] row : heightmap) {
+                Arrays.fill(row, Integer.MIN_VALUE);
             }
         }
     }
