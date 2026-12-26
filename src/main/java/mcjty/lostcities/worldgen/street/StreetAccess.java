@@ -5,7 +5,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import static mcjty.lostcities.worldgen.street.HierarchicalStreetPlanner.BlockLayout;
 
-/** 普通城区内街修整。V4.3 的短桥只在本街区内连接两岸，不改变主路几何。 */
+/** 普通城区内街修整。短桥只在本街区内连接两岸，不改变主路几何。 */
 public final class StreetAccess {
     /** 只查询同一维度的原始建城条件和预设占地，不得回查最终建筑或内街。 */
     public interface Land {
@@ -40,7 +40,6 @@ public final class StreetAccess {
     static final byte OUTSIDE = -1, EMPTY = 0, BRANCH = 1, SECONDARY = 2, PRIMARY = 3, PROPOSED = 4;
     static final int MAX_SIDE = 32;
     static final int MAX_ROADS = 160;
-    private static final int MAX_STRIP_LENGTH = 8;
     private static final int CACHE_SIZE = 1024;
     private final AtomicReferenceArray<Plan> cache = new AtomicReferenceArray<>(CACHE_SIZE);
     private final HierarchicalStreetPlanner roads;
@@ -50,7 +49,7 @@ public final class StreetAccess {
         this.roads = roads;
     }
 
-    /** 已发布的路面快照不再修改，空数组表示该街区超预算，沿用旧版裁剪。 */
+    /** 已发布的路面快照不再修改，空数组表示预算不足时使用相邻裁剪。 */
     record Plan(long key, int west, int north, int width, byte[] cells, Span span, TertiaryRoadPlanner.Summary branches) {
         /** 仅执行调试命令时格式化本主路街区的支路筛选统计。 */
         String branchDebug() {
@@ -70,6 +69,8 @@ public final class StreetAccess {
 
     /** 键使用实际主路街区，跨候选网格共享同一次裁剪。槽位冲突或并发未命中只导致重算。 */
     Plan plan(BlockLayout block, Land land) {
+        // 几何回退街区保留原有支路，不再进入普通城区的支路后置流程。
+        if (!block.naturalBranches()) return null;
         PrimaryRoutes frame = block.routes();
         int west = frame.west().min(), north = frame.north().min();
         int width = frame.east().max() - west + 1, height = frame.south().max() - north + 1;
@@ -83,7 +84,7 @@ public final class StreetAccess {
             byte[] cells = work.build(roads, block);
             // 桥位确认或撤回后只布置一次支路，失败的候选不能改变已经修好的次干道。
             TertiaryRoadPlanner.Summary branches = null;
-            if (cells.length != 0 && block.naturalBranches()) {
+            if (cells.length != 0) {
                 branches = TertiaryRoadPlanner.plan(work, roads, block);
             }
             plan = new Plan(key, west, north, width, cells, work.span(), branches);
@@ -131,11 +132,8 @@ public final class StreetAccess {
                     // 折线外侧属于邻区，绝不跨越实际主路或借用另一个街区的内街。
                     cells[i] = OUTSIDE;
                 } else {
-                    cells[i] = switch (roads.inside(block, x, z)) {
-                        case SECONDARY -> SECONDARY;
-                        case TERTIARY -> BRANCH;
-                        default -> EMPTY;
-                    };
+                    // 修整阶段只有次干道骨架，支路在短桥及修复定案后一次生成。
+                    cells[i] = roads.inside(block, x, z) == PlannedRoadType.SECONDARY ? SECONDARY : EMPTY;
                     if (cells[i] > EMPTY && ++count > MAX_ROADS) return new byte[0];
                 }
             }
@@ -143,8 +141,8 @@ public final class StreetAccess {
             int limit = roads.settings().secondaryBridgeMaxLength();
             boolean hasGap = false;
             for (int i = 0; i < cells.length; i++) {
-                if ((cells[i] == SECONDARY || cells[i] == BRANCH) && !available(i)) {
-                    cells[i] = limit > 0 && cells[i] == SECONDARY ? GAP : OUTSIDE;
+                if (cells[i] == SECONDARY && !available(i)) {
+                    cells[i] = limit > 0 ? GAP : OUTSIDE;
                     hasGap |= cells[i] == GAP;
                 }
             }
@@ -154,7 +152,7 @@ public final class StreetAccess {
                 byte[] original = cells.clone();
                 linked[near] = linked[far] = true;
                 flood();
-                finish(roads.settings());
+                finish();
                 int step = near / width == far / width ? 1 : width;
                 if (approach(near - step) && approach(far + step) && !shortLoop(near, far)
                         && fitsBothSides(near, far, step)) return cells;
@@ -163,13 +161,13 @@ public final class StreetAccess {
                 Arrays.fill(linked, false);
                 flood();
             }
-            finish(roads.settings());
+            finish();
             return cells;
         }
 
         /** 先给孤段找出口，再处理断头。回退时复用采样记录和剩余预算。 */
-        private void finish(StreetPlannerSettings settings) {
-            if (settings.dropTinyIslands()) dropTinyIslands();
+        private void finish() {
+            dropTinyIslands();
             for (int pass = 0; pass < 4; pass++) {
                 if (!repair()) break;
                 flood();
@@ -178,11 +176,6 @@ public final class StreetAccess {
                 if (cells[i] == SECONDARY && !linked[i]) cells[i] = EMPTY;
             }
             pruneStubs();
-            if (settings.trimParallelEnds()) trimParallelEnds();
-            // V4.5 的几何阶段没有预放支路，无需扫描和清理。
-            if (!settings.naturalBranches()) cleanBranches(settings.throughMaxLength());
-            // V4.4 已逐段检查新增闭环，旧存档仍按原顺序裁掉单排窄环。
-            if (minBlockWidth == 0 && settings.removeNarrowLoops()) removeNarrowLoops();
         }
 
         /** 快照只保存绝对坐标，不保留规划时的环境查询对象。 */
@@ -289,67 +282,6 @@ public final class StreetAccess {
             return false;
         }
 
-        /** 只从西、北两面临路的空地开始，识别单排矩形。正常宽街区及未闭合的平行道路不受影响。 */
-        private void removeNarrowLoops() {
-            for (int i = 0; i < cells.length; i++) {
-                // 数组外圈只有主路和街区外地块，空地可安全查询四邻。
-                if (cells[i] != EMPTY || cells[i - 1] < SECONDARY || cells[i - width] < SECONDARY) continue;
-                if (cells[i + width] >= SECONDARY) {
-                    trimStrip(i, 1, width);
-                } else if (cells[i + 1] >= SECONDARY) {
-                    trimStrip(i, width, 1);
-                }
-            }
-        }
-
-        /** 沿横向或纵向验证两侧道路和两个封口，复用洪泛队列按绕行顺序记录整圈。 */
-        private void trimStrip(int first, int along, int side) {
-            int length = 0;
-            int end = first;
-            while (cells[end] == EMPTY) {
-                if (++length > MAX_STRIP_LENGTH || cells[end - side] < SECONDARY || cells[end + side] < SECONDARY) return;
-                end += along;
-            }
-            if (cells[end] < SECONDARY) return;
-            // 两条长边包含各自的两个角，短边只需补入中间一格。
-            int start = first - along;
-            int size = 0;
-            for (int j = start; j <= end; j += along) queue[size++] = j - side;
-            queue[size++] = end;
-            for (int j = end; j >= start; j -= along) queue[size++] = j + side;
-            queue[size++] = start;
-
-            // 必须存在完整可走的替代路线。主路经过水面时不假定有桥，检查仍受用地预算限制。
-            int firstPort = -1;
-            for (int k = 0; k < size; k++) {
-                int i = queue[k];
-                if (cells[i] < SECONDARY) return;
-                if (cells[i] == PRIMARY) {
-                    // 主路必须有真实的相邻主路，不能通过裁剪后留下的孤点绕行。
-                    if (!free(i) || !anchor(i)) return;
-                    firstPort = k;
-                    continue;
-                }
-                if (i == near || i == far || degree(i) >= 3) firstPort = k;
-                // 支路接点若失去任一侧次干道，可能形成新的次干道断头，保守保留整圈。
-                for (int step : steps) if (cells[i + step] == BRANCH) return;
-            }
-            if (firstPort < 0) return;
-            // 仅删除两个不同接点之间最长的一段无分叉次干道。其余弧段连接全部原接点。
-            int previous = firstPort, bestStart = 0, bestLength = 0;
-            for (int k = firstPort + 1; k <= firstPort + size; k++) {
-                int i = queue[k % size];
-                if (cells[i] != PRIMARY && i != near && i != far && degree(i) < 3) continue;
-                int count = k - previous - 1;
-                if (count > bestLength && count < size - 1) {
-                    bestStart = previous + 1;
-                    bestLength = count;
-                }
-                previous = k;
-            }
-            for (int k = 0; k < bestLength; k++) cells[queue[(bestStart + k) % size]] = EMPTY;
-        }
-
         /** 单个位置只问一次城区条件，负坐标按数组原点反算。 */
         private boolean available(int i) {
             if (sampled[i] == 0) sampled[i] = (byte) (land.available(west + i % width, north + i / width) ? 1 : -1);
@@ -425,7 +357,7 @@ public final class StreetAccess {
             return fitsBothSides(from, from + step, step) && (near < 0 || !shortLoop(near, far));
         }
 
-        /** 临时标记候选的空地，已存在的支路不改等级。检查完立即还原，不影响后续候选。 */
+        /** 临时标记候选的空地，检查完立即还原，不影响后续候选。 */
         private void mark(int from, int to, int step, byte before, byte after) {
             for (int i = from + step; i != to; i += step) {
                 if (cells[i] == before) cells[i] = after;
@@ -434,7 +366,6 @@ public final class StreetAccess {
 
         /** 只检查新增连接。中间格已通过两侧净空检查，不可能从侧面分叉。 */
         private boolean fitsLink(int from, int to, int step) {
-            if (minBlockWidth == 0) return true;
             mark(from, to, step, EMPTY, PROPOSED);
             boolean valid = fitsBothSides(from, from + step, step);
             mark(from, to, step, PROPOSED, EMPTY);
@@ -443,7 +374,7 @@ public final class StreetAccess {
 
         /** 新增一条无分叉线只可能分出两个相邻街区，分别沿两侧边界检查。 */
         private boolean fitsBothSides(int from, int to, int step) {
-            return minBlockWidth == 0 || (fitsFace(from, to, step) && fitsFace(to, from, -step));
+            return fitsFace(from, to, step) && fitsFace(to, from, -step);
         }
 
         /** 沿道路中心线贴右边行走。两轴跨度都大于净宽下限时即可退出，不必遍历整块用地。 */
@@ -506,7 +437,7 @@ public final class StreetAccess {
                     && !enclosesLot(i, step, side) && !enclosesLot(i, step, -side);
         }
 
-        /** 比较直线短接。先按几何筛选，再查用地。优先升级已有支路，孤段最多补六格，普通断头最多四格。 */
+        /** 按长度优先比较直线短接，孤段最多补六格，普通断头最多四格。 */
         private boolean repair() {
             int best = Integer.MAX_VALUE, start = 0, stride = 0, length = 0;
             for (int i = 0; i < cells.length; i++) {
@@ -546,7 +477,7 @@ public final class StreetAccess {
             // 孤段无法直穿时先尝试沿河岸转向，再处理已连通的道路。
             if (best >= 100 && extra > 0 && bendToPrimary(false)) return true;
             // 直穿会围出窄环时，允许已接通的端点在原四格预算内转一次弯。
-            if (length == 0) return minBlockWidth > 0 && extra > 0 && bendToPrimary(true);
+            if (length == 0) return extra > 0 && bendToPrimary(true);
             for (int n = 1; n <= length; n++) cells[start + n * stride] = SECONDARY;
             return true;
         }
@@ -608,67 +539,6 @@ public final class StreetAccess {
             }
         }
 
-        /** 从单端次干道回溯到主路或分叉点。只处理短直尾段，保留接入支路及两岸桥头引道。 */
-        private void trimParallelEnds() {
-            for (int tip = 0; tip < cells.length; tip++) {
-                if (cells[tip] != SECONDARY || degree(tip) != 1) continue;
-                for (int step : steps) {
-                    if (cells[tip + step] != SECONDARY) continue;
-                    int at = tip;
-                    // 最多回溯两倍净宽，转角、支路入口和桥头均不得穿过。
-                    for (int length = 1; length <= 2 * minBlockWidth; length++) {
-                        if (at == near || at == far || touchesBranch(at)) break;
-                        int next = at + step;
-                        if (next == near || next == far) break;
-                        if (anchor(next) || (cells[next] == SECONDARY && degree(next) >= 3)) {
-                            if (length >= 3 && parallelArm(next, -step, length)) {
-                                for (int pos = tip; pos != next; pos += step) cells[pos] = EMPTY;
-                            }
-                            break;
-                        }
-                        if (cells[next] != SECONDARY) break;
-                        at = next;
-                    }
-                    break;
-                }
-            }
-        }
-
-        /** 支路在后续步骤整段清理，当前仍有支路接入时不提前截断。 */
-        private boolean touchesBranch(int i) {
-            for (int step : steps) if (cells[i + step] == BRANCH) return true;
-            return false;
-        }
-
-        /** 同一条横路上另有平行主次干道，净距不足且至少并行三格，才移除开口一侧。 */
-        private boolean parallelArm(int base, int along, int length) {
-            int side = Math.abs(along) == 1 ? width : 1;
-            for (int d = -side; d <= side; d += 2 * side) {
-                int other = base;
-                for (int offset = 1; offset <= minBlockWidth; offset++) {
-                    // 外圈的主路可能位于数组边界，不允许跨行或越过主路进入相邻街区。
-                    int next = other + d;
-                    if (next < 0 || next >= cells.length || (side == 1 && other / width != next / width)) break;
-                    if (!armRoad(next)) break;
-                    other = next;
-                    if (offset == 1) continue;
-                    int run = 0;
-                    for (int k = 1; k <= length; k++) {
-                        int pos = other + k * along;
-                        if (!armRoad(pos)) break;
-                        run++;
-                    }
-                    if (run >= 3 && run * 2 >= length) return true;
-                }
-            }
-            return false;
-        }
-
-        /** 仅统计连续的陆地主次路，未采样的主路共用补地预算。水面不能当作平行引道。 */
-        private boolean armRoad(int pos) {
-            return cells[pos] == SECONDARY || (cells[pos] == PRIMARY && free(pos));
-        }
-
         /** 清理仅从路口或主路伸出一两格的残段，长河岸引道保留。 */
         private void pruneStubs() {
             for (int i = 0; i < cells.length; i++) {
@@ -690,76 +560,6 @@ public final class StreetAccess {
                     current = next;
                 }
             }
-        }
-
-        /** 按整段判断支路。两端可通则保留，单端只允许能新增临街面的短直路。 */
-        private void cleanBranches(int throughMax) {
-            Arrays.fill(linked, false);
-            for (int i = 0; i < cells.length; i++) {
-                if (cells[i] != BRANCH || linked[i]) continue;
-                int tail = 1, exits = 0, firstExit = -1;
-                boolean horizontal = true, vertical = true;
-                linked[i] = true;
-                queue[0] = i;
-                for (int head = 0; head < tail; head++) {
-                    int pos = queue[head];
-                    horizontal &= pos / width == i / width;
-                    vertical &= pos % width == i % width;
-                    for (int step : steps) {
-                        int j = pos + step;
-                        if (cells[j] == BRANCH && !linked[j]) {
-                            linked[j] = true;
-                            queue[tail++] = j;
-                        } else if ((cells[j] == SECONDARY || anchor(j)) && j != firstExit) {
-                            firstExit = j;
-                            exits++;
-                        }
-                    }
-                }
-                if (exits >= 2) continue;
-                if (exits == 1 && (horizontal || vertical) && tail >= 3 && tail <= 4) {
-                    // 能直穿到另一条有效道路时优先贯通，否则仅保留有实际临街价值的短路。
-                    int stride = horizontal ? 1 : width;
-                    boolean aligned = horizontal ? firstExit / width == i / width : firstExit % width == i % width;
-                    if (aligned && extend(firstExit, i < firstExit ? -stride : stride, tail, throughMax)) continue;
-                    if (servesLots(tail)) continue;
-                }
-                for (int k = 0; k < tail; k++) cells[queue[k]] = EMPTY;
-            }
-        }
-
-        /** 在同一街区内接到对街。限补六格，整段通过检查后才写入，禁止并行挤占和单格环。 */
-        private boolean extend(int from, int step, int length, int throughMax) {
-            int end = length + 1;
-            while (end <= Math.min(throughMax, length + 6)) {
-                int i = from + step * end;
-                if (cells[i] != EMPTY) break;
-                if (!clearSides(i, step)) return false;
-                end++;
-            }
-            int target = from + step * end;
-            if (end <= length + 1 || !(cells[target] == SECONDARY || anchor(target))) return false;
-            for (int n = length + 1; n < end; n++) if (!free(from + n * step)) return false;
-            if (!fitsLink(from + length * step, target, step)) return false;
-            for (int n = length + 1; n < end; n++) {
-                int i = from + n * step;
-                cells[i] = BRANCH;
-                linked[i] = true;
-            }
-            return true;
-        }
-
-        /** 至少两处普通地块可以通过这条支路首次临街，已靠主次路的地块不重复计入。 */
-        private boolean servesLots(int length) {
-            int served = 0;
-            for (int k = 0; k < length; k++) {
-                for (int step : steps) {
-                    int j = queue[k] + step;
-                    if (cells[j] != EMPTY || degree(j) != 0) continue;
-                    if (free(j) && ++served >= 2) return true;
-                }
-            }
-            return false;
         }
     }
 }

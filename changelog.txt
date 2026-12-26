@@ -1,3 +1,6 @@
+1.20-7.5.13-afterfall.24:
+- Retired the ten experimental street modes from V3 through V4.4.2. Use LEGACY, HIERARCHICAL_GRID_V1 (default) or ADAPTIVE_GRID_V4_5 in profiles. Retired layouts have no save migration.
+
 1.20-7.5.13-afterfall.23:
 - Isolated AfterFall inner-city fragments now use suburban homes and green spaces. Fragments sharing an edge with residential streets keep apartments. Large building complexes avoid the isolated lots.
 

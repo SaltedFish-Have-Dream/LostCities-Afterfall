@@ -1,5 +1,7 @@
 # AfterFall V3 路网优化二次开发
 
+> 本文保留 V3 和 V3.2 的实验记录。自 `afterfall.24` 起这两个模式已移除。新预设请查阅[现行路网配置](profile_options.md#afterfall-streets)和 [V4.5 路网](afterfall_roads_v4.md)。
+
 适用 Minecraft 1.20.1、Forge、Java 17 和 LostCities-Afterfall `1.20-7.5.13-afterfall.5`（首版为 `afterfall.4`）。接续 [V2.1 共享网格与特殊区域](afterfall_custom_zones_v2.md)。
 
 ## 1. 要解决的游戏问题

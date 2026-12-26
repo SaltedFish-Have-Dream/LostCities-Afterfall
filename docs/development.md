@@ -53,77 +53,59 @@ cell coordinates on every lookup, so a collision or concurrent replacement can
 only cause a recalculation. The seed, dimension and settings belong to the
 planner. The cache expires with it and never enters the world save.
 
-In V4.1, the settings also capture the world style's multi-building grid size.
-`StreetSubdivision` builds an immutable tree inside the primary routes. Each
-internal node splits its own rectangle and each leaf holds at most one branch.
-The temporary junction markers are discarded after planning. Debug axis lists
-are projections of partial segments. Query `getRoadType` for actual membership.
-Keep the planner independent of `MultiChunk` and `BuildingInfo`, which already
-call it during site selection. See [V4.1 planning notes](afterfall_roads_v4.md).
+Use `StreetGenerationMode.names()` for profile choices. The three supported
+paths are original LC streets (`LEGACY`), the default regular grid
+(`HIERARCHICAL_GRID_V1`) and the AfterFall grid (`ADAPTIVE_GRID_V4_5`).
+The saved mode is selected per dimension. Preview uses the profile when no
+save is available. Keep the highway mode independent. A retired profile value
+is an error. See [profile options](profile_options.md) for saved-mode handling.
 
-V4.2 keeps the raw field for bridges, special areas and debug output.
-`StreetAccess` resolves the clipped interior separately using the owning primary
-block, including its displaced edges. Its 1,024 slots belong to the dimension's
-planner. A complete snapshot is published atomically and may be recomputed on
-collision. Use the same stable city predicate throughout that planner's life.
-The callback may query raw city membership, special areas and predefined
-occupancy only. Never cache a transient structure verdict or call final building
-selection from it. Map export and generation go through `BuildingInfo.resolveRoad`.
-`BLOCK_ALL` also consults repaired roads before accepting a multi-building.
+`StreetPlannerSettings.fromProfile` captures the V4.5 adaptive flag and the
+world style's multi-building grid size. It applies the five-chunk floor to
+the interior width and raises both minimum centerline distances accordingly.
+The two road axes, junctions and branch rolls depend on their existing seed
+salts. Leave V1 candidate ordering intact. For V4.5, `StreetSubdivision`
+splits rectangles recursively except for selected single-junction corners.
+The debug axes project partial segments. Use `getRoadType` for raw membership.
+The planner must remain independent of `MultiChunk` and `BuildingInfo`,
+which already call it during site selection.
 
-V4.2.1 runs the narrow-loop pass after branch cleanup and before publishing the
-snapshot. The pass reuses the traversal queue for the perimeter. It only cuts a
-secondary arc between distinct protected vertices when the remainder connects
-all exits. Keep it inside the mode gate to preserve V4.2 world generation.
+In ordinary V4.5 blocks the raw layout contains primary and secondary roads
+and `BlockLayout.branchCells` holds the admitted rectangles. Space, spheres
+and blocks above the side or road budget choose geometric branches directly.
+`StreetAccess` is allocated only for ordinary V4.5 planning. Its 1,024 slots
+belong to the dimension planner. A lookup uses the actual primary block,
+including displaced edges. Collisions can cause a recomputation. A complete
+immutable snapshot is published atomically.
 
-V4.3 uses the same snapshot for the optional secondary span and its roads.
-Only the shortlisted crossings use `RoadLand.bridgeSite` to check raw city
-membership, occupied sites, terrain, city levels and highway levels. The two
-banks share a virtual edge before land repairs. Water chunks stay outside
-the land graph. A bounded search checks the bypass before and after repairs,
-including tertiary streets and the primary frame. A failed final check reruns
-land repair once with the remaining sample budget. When enabled, terrain
-correction still shapes the shore but leaves the cached original height intact
-for all later queries, including nearby terrain consumers. Check both banks
-again in `HierarchicalBridgePlanner` only after the snapshot is published.
-The normal LC bridge part, orientation and supports are reused. Inspect the
-span with `/lostcities debug` on a water chunk in the new dimension.
+Keep the same raw city predicate throughout a planner's life. It may check
+special areas and predefined occupancy. Never cache transient structure
+checks or call final building selection from this callback. Only shortlisted
+crossings use `RoadLand.bridgeSite` to check terrain, occupancy, road and
+highway levels. A bridge is one virtual edge between banks. Water remains
+outside the land graph. After flooding from the primary roads, discard
+disconnected two-cell secondary fragments before attempting repairs.
+Check the bypass before and after repairs. A failed crossing rolls back and
+retries land repair once with the remaining sample budget. Keep the original
+heightmap intact during terrain correction. Recheck both banks in
+`HierarchicalBridgePlanner` after publication. Use `/lostcities debug` on
+the water to inspect a span.
 
-V4.4 converts the minimum interior width to a centerline distance in
-`StreetPlannerSettings`. Apply it before selecting cuts and through streets.
-Keep `pastCorner` consistent in raw queries and clipped layouts. Clipping can
-only remove edges. Each new unbranched repair may split a face, so check the
-two sides before accepting it. `StreetAccess.Work.fitsFace` walks directed
-edges in right-hand order and stops as soon as both spans suffice. A reversed
-starting edge indicates an open link. The bridge acts as a single edge between
-banks. This check makes no terrain calls and must not overwrite the queue
-used by branch cleanup. Retain the single-row trimming pass for older modes.
+Keep `pastCorner` consistent between raw and clipped layouts. Each new repair
+can split a face. `StreetAccess.Work.fitsFace` walks both sides in right-hand
+order until both spans suffice or the starting edge is reversed on an open
+link. The check uses no terrain calls. Do not reintroduce single-row loop
+cuts or parallel-end trimming from retired modes.
 
-V4.4.1 processes open ends separately from closed faces. After the bridge
-flood, `dropTinyIslands` clears two-cell components without a primary or
-secondary exit before repairs. After stub pruning, `trimParallelEnds` follows
-only unbranched, straight secondary tails. Preserve junctions, branch entrances,
-bridges and approaches. Check nearby land roads using the existing sample
-budget. Keep highway planning independent of this pass.
-
-V4.4.2 keeps `dropTinyIslands` and skips `trimParallelEnds`. Only V4.4.1
-uses the parallel tail scan. Apply the five-chunk floor when building the
-settings for the saved dimension mode. Keep the shared profile default at
-four so older dimensions retain their layout. Bridge checks, connectivity
-repairs, sampling budgets and cache keys are unchanged.
-
-V4.5 records eligible rectangles in `BlockLayout.branchCells`. The raw field
-contains only higher-level roads in ordinary planning blocks. Keep the
-corner layout and recursive cuts on the same post-repair path. Run
-`TertiaryRoadPlanner` once after `StreetAccess.Work.build` has resolved any
-bridge rollback and before publishing the immutable plan. Use only raw
-geometry across a primary boundary. Never request a neighboring access plan,
-final building or multi-building from the branch planner. The bounded land
-budget is shared with repairs. Check levels and surface transport through
-`RoadLand.branchLevel` only for shortlisted routes. Keep using
-`connectedInterior` even at raw NONE sites for preview, frontage and
-`BLOCK_ALL`. See [V4.5 planning notes](afterfall_roads_v4.md) for the
-geometric fallback and same-seed results.
+Once `StreetAccess.Work.build` resolves any bridge rollback, run
+`TertiaryRoadPlanner` once for both corner and recursive layouts before
+publishing the plan. Use only raw geometry across a primary boundary.
+Never query a neighboring access plan or a final building from the branch
+planner. Share the bounded land budget with repairs and use
+`RoadLand.branchLevel` only for shortlisted routes. Map export and generation
+use `BuildingInfo.resolveRoad`. Consult `connectedInterior` even at raw
+`NONE` sites for preview, frontage and `BLOCK_ALL` multi-building checks.
+See [V4.5 planning and comparisons](afterfall_roads_v4.md).
 
 `GlobalTodo` keeps a separate queue for each chunk, scoped to the level
 instance. With `forceSaplingGrowth` enabled, the server checks the sapling's

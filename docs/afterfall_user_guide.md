@@ -1,6 +1,6 @@
 # Lost Cities · AfterFall 新增功能使用说明
 
-适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.23`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。城市规划 V5.1.1、路网 V4.5、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
+适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.24`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。城市规划 V5.1.1、路网 V4.5、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
@@ -44,6 +44,8 @@
 | `lostcity.streetGenerationMode` | `ADAPTIVE_GRID_V4_5` | 城内自适应路网，新维度生效 |
 | `lostcity.highwayGenerationMode` | `INTERCITY_NETWORK_V1` | 独立的城际高速网络 |
 | `lostcity.multiBuildingStreetConflict` | `BLOCK_ALL` | 保护城内各级道路 |
+
+从 `afterfall.24` 起，`lostcity.streetGenerationMode` 只接受 `LEGACY`（原版 LC 街道）、`HIERARCHICAL_GRID_V1`（模组默认）和 `ADAPTIVE_GRID_V4_5`（AfterFall）。引用 V3 至 V4.4.2 的预设会报错。请在资源工程的源预设中选用现行模式，重新构建并部署。旧维度若保存了已移除的模式，会记录错误并回退到 `LEGACY`，新区块可能出现接缝。建议使用新世界。
 
 资源 ID 中冒号前为命名空间。例如 `afterfall:metro` 对应 `kubejs/data/afterfall/lostcities/districtprofiles/metro.json`。下文资源短路径均相对于 `kubejs/data/<命名空间>/lostcities/`。
 
@@ -237,4 +239,4 @@ z=2        sw    se
 
 ## 详细参考
 
-[多中心分区与地图导出](afterfall_districts.md) · [特殊园区与 ZoneAPI](afterfall_custom_zones_v2.md) · [路网基础](afterfall_roads_v3.md) · [自适应路网与桥梁](afterfall_roads_v4.md) · [建筑朝向与组合楼](afterfall_building_placement.md) · [配置项参考](profile_options.md) · [建筑编辑模式](edit_mode.md)
+[多中心分区与地图导出](afterfall_districts.md) · [特殊园区与 ZoneAPI](afterfall_custom_zones_v2.md) · [V3 路网历史记录](afterfall_roads_v3.md) · [自适应路网与桥梁](afterfall_roads_v4.md) · [建筑朝向与组合楼](afterfall_building_placement.md) · [配置项参考](profile_options.md) · [建筑编辑模式](edit_mode.md)

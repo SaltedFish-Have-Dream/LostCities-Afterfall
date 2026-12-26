@@ -640,7 +640,7 @@ public class BuildingInfo implements ILostChunkInfo {
         return resolveRoad(coord, provider, profile, rawStreet, characteristics.multiPos.isMulti());
     }
 
-    /** 普通城区的 V4.2 内街裁剪，复用低层建城判定。园区与混合 profile 的球形世界保留原规则。 */
+    /** 普通城区的内街裁剪复用低层建城判定。园区与混合 profile 的球形世界保留原规则。 */
     static PlannedRoadType connectedInterior(ChunkCoord coord, IDimensionInfo provider) {
         LostCityProfile profile = provider.getProfile();
         if (profile.isSpace() || profile.isSpheres()) return null;
@@ -661,7 +661,7 @@ public class BuildingInfo implements ILostChunkInfo {
 
     /** 仅在缓存未命中时采样，不回查最终建筑、结构或修整后的内街。 */
     private record RoadLand(IDimensionInfo provider) implements StreetAccess.Land {
-        /** 保留 V4.2 普通城区筛选。 */
+        /** 仅允许内街修整使用普通城区内的可用地块。 */
         @Override
         public boolean available(int x, int z) {
             ChunkCoord pos = new ChunkCoord(provider.dimension(), x, z);

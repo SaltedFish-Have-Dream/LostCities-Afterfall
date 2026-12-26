@@ -20,7 +20,7 @@ public final class HierarchicalBridgePlanner {
     private HierarchicalBridgePlanner() {
     }
 
-    /** 主路使用原直桥判定，V4.3 的次干道仅接受所属街区已选出的桥。 */
+    /** 主路使用原直桥判定，次干道仅接受所属街区已选出的桥。 */
     public static PlannedBridgeInfo getBridgeInfo(BuildingInfo source, Orientation orientation) {
         if (!source.provider.getStreetGenerationMode().isPlanned() || source.isCity) return null;
         if (source.rawPlannedRoadType == PlannedRoadType.SECONDARY
@@ -130,7 +130,7 @@ public final class HierarchicalBridgePlanner {
                 || provider.getHeightmap(coord).getHeight() < source.waterLevel;
     }
 
-    /** 按真实道路双向接通情况挑选直桥，旧模式仍按轴线判断。 */
+    /** 按真实道路双向接通情况挑选直桥，V1 规则网格按轴线判断。 */
     private static boolean isPrimaryForOrientation(IDimensionInfo provider, ChunkCoord coord, Orientation orientation) {
         HierarchicalStreetPlanner planner = provider.getStreetPlanner();
         return planner.straightPrimary(coord.chunkX(), coord.chunkZ(), orientation == Orientation.X);
