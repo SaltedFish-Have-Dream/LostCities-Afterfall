@@ -10,13 +10,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Optional;
 
-/** 服务端数据包配置，气候组包含一个群系标签和各功能区的风格引用。 */
+/** 服务端分区配置。分开控制中心迁移、小片区降级和孤立片区的郊区分流。 */
 public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<Double> breaks,
                               Suppression suppression, Optional<Industry> industrial,
                               Map<String, Map<String, ResourceLocation>> styles,
                               Optional<List<ResourceLocation>> specialZones, Map<String, List<String>> districtTraits,
                               Optional<ZoneSettings> specialZoneSettings, double suburbRedistribution,
-                              Optional<Boolean> relocateCenters, Optional<Boolean> reduceFragments) {
+                              Optional<Boolean> relocateCenters, Optional<Boolean> reduceFragments,
+                              Optional<Boolean> suburbanFragments) {
     /** V2.1 每个网格只判定一次概率，边长以区块计。 */
     public record ZoneSettings(int spacing, double chance) {
         // 共享网格不从任何单个园区推导间距和概率。
@@ -64,7 +65,8 @@ public record DistrictProfile(boolean enabled, ResourceLocation dimension, List<
                     .forGetter(DistrictProfile::suburbRedistribution),
             // 未填写时由分区 ID 和维度确定默认值，允许分开对照选址与碎片处理。
             Codec.BOOL.optionalFieldOf("relocateCenters").forGetter(DistrictProfile::relocateCenters),
-            Codec.BOOL.optionalFieldOf("reduceFragments").forGetter(DistrictProfile::reduceFragments)
+            Codec.BOOL.optionalFieldOf("reduceFragments").forGetter(DistrictProfile::reduceFragments),
+            Codec.BOOL.optionalFieldOf("suburbanFragments").forGetter(DistrictProfile::suburbanFragments)
     ).apply(i, DistrictProfile::new));
 
     public static final Codec<DistrictProfile> CODEC = RAW.comapFlatMap(DistrictProfile::validate, java.util.function.Function.identity());

@@ -2,7 +2,7 @@
 
 **共享网格、区域权重与游戏内验收指南**
 
-从 afterfall.22 起，`afterfall:metro` 在 `afterfall:city` 默认启用[普通中心局部迁移和内城区碎片治理](afterfall_city_planning_v5.md)。园区按迁移后的普通城市建城资格避让。小片区降为住宅后仍属于普通城市，园区不会接管。普通区的特质、风格和区域 API 读取降级后的分区。
+从 afterfall.22 起，`afterfall:metro` 在 `afterfall:city` 默认启用[普通中心局部迁移和内城区碎片治理](afterfall_city_planning_v5.md)。园区按迁移后的普通城市建城资格避让。afterfall.23 将降级的小片区按住宅共边关系分为住宅或郊区，两类仍属普通城市，园区不会接管。园区也不会充当住宅邻区。普通区的特质、风格和区域 API 读取降级后的分区。
 
 适用版本为 Minecraft 1.20.1、Forge、Java 17 和 `1.20-7.5.13-afterfall.3`。旧数据包见 [V1 多中心城区](afterfall_districts.md)。
 

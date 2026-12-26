@@ -13,6 +13,7 @@ import mcjty.lostcities.worldgen.highway.*;
 import mcjty.lostcities.worldgen.lost.BuildingInfo;
 import mcjty.lostcities.worldgen.lost.City;
 import mcjty.lostcities.worldgen.district.DistrictPlanner;
+import mcjty.lostcities.worldgen.district.DistrictRules;
 import net.minecraft.network.chat.Component;
 import java.util.Locale;
 import mcjty.lostcities.worldgen.lost.CitySphere;
@@ -166,7 +167,11 @@ public class CommandDebug implements Command<CommandSourceStack> {
                     }
                 }
                 if (zone != null && zone != s.zone()) {
-                    details += " · 小片区无有效中心及 3×3 地块，" + s.zone().label + " → " + zone.label;
+                    // 区分邻接住宅、孤立郊区与关闭分级时的统一降级。
+                    String reason = !planner.suburbanFragments() ? "统一降为住宅"
+                            : zone == DistrictRules.Zone.SUBURB ? "未与住宅区共边，仅限单体" : "与住宅区共边";
+                    details += "\n小片区不足 16 区块，无有效中心和完整 3×3 地块，" + reason
+                            + " · " + s.zone().label + " → " + zone.label;
                 }
                 if (area != null) {
                     details += " · 园区中心 (" + area.center().chunkX() + "," + area.center().chunkZ()

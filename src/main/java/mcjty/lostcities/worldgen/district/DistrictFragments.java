@@ -12,11 +12,18 @@ public final class DistrictFragments {
     /** 坐标以区块为单位，保留整个搜索前缀，供同一片区的后续查询复用。 */
     public record Point(int x, int z) {}
     public enum Cell { OUTSIDE, INNER, PROTECTED }
+    public enum Decision { KEEP, RESIDENTIAL, SUBURB }
 
     @FunctionalInterface
     public interface Grid {
         /** 有效中心或已确认保留的相邻地块返回 PROTECTED。 */
         Cell read(int x, int z);
+    }
+
+    @FunctionalInterface
+    public interface Residential {
+        /** 只看建城筛选后、碎片降级前的普通住宅区。 */
+        boolean contains(int x, int z);
     }
 
     private final List<Point> visited = new ArrayList<>(LIMIT);
@@ -25,7 +32,7 @@ public final class DistrictFragments {
     /** 输入必须是已通过建城筛选的内城区地块，搜索不读取降级后的分区。 */
     public DistrictFragments(int x, int z, Grid grid) {
         visited.add(new Point(x, z));
-        reduce = grid.read(x, z) != Cell.PROTECTED && small(grid) && !hasSquare();
+        reduce = grid.read(x, z) == Cell.INNER && small(grid) && !hasSquare();
     }
 
     /** 仅当搜索耗尽整片且没有有效中心时，才可能降级。 */
@@ -58,9 +65,18 @@ public final class DistrictFragments {
         return false;
     }
 
-    /** 只有完整小片区才降为住宅区，提前退出时整个搜索前缀都可保留。 */
-    public boolean reduce() {
-        return reduce;
+    /** 只在确认需要降级后检查共边住宅，避免大型街区触发外围地形查询。 */
+    public Decision decision(boolean suburbanFragments, Residential residential) {
+        if (!reduce) return Decision.KEEP;
+        // 关闭分级时沿用 V5.1，不读取额外的住宅邻区。
+        if (!suburbanFragments) return Decision.RESIDENTIAL;
+        for (Point p : visited) {
+            for (int d = 0; d < DX.length; d++) {
+                // 一处共边就让整片接续住宅街区，斜角不构成连接。
+                if (residential.contains(p.x + DX[d], p.z + DZ[d])) return Decision.RESIDENTIAL;
+            }
+        }
+        return Decision.SUBURB;
     }
 
     /** 返回本次已确认属于同一片区的区块。 */

@@ -96,14 +96,17 @@ public class MultiChunk {
         int cityLevel = BuildingInfo.getCityLevel(topleft, provider);
 
         // Find all city styles in this multichunk and count them
+        DistrictPlanner districts = DistrictPlanner.get(provider, provider.getProfile());
         Counter<CityStyle> cityStyleCounter = new Counter<>();
         for (int x = 0 ; x < areasize ; x++) {
             for (int z = 0 ; z < areasize ; z++) {
-                CityStyle cityStyle = City.getCityStyle(topleft.offset(x, z), provider, provider.getProfile());
+                ChunkCoord pos = topleft.offset(x, z);
+                CityStyle cityStyle = City.getCityStyle(pos, provider, provider.getProfile());
                 if (cityStyle == null) {
-                    throw new RuntimeException("Cannot find city style for chunk: " + topleft.offset(x, z));
+                    throw new RuntimeException("Cannot find city style for chunk: " + pos);
                 }
-                cityStyleCounter.add(cityStyle);
+                // 孤立小片区只改变单栋池，保留周边街区原有的组合楼抽签权重。
+                cityStyleCounter.add(districts == null ? cityStyle : districts.multiWeightStyle(pos, cityStyle));
             }
         }
 
@@ -112,8 +115,8 @@ public class MultiChunk {
         List<CityStyle> styleList = new ArrayList<>(cityStyleCounter.getMap().keySet());
         styleList.sort(Comparator.comparing(CityStyle::getName));
         List<CityStyle> styleForBuilding = new ArrayList<>();
-        DistrictPlanner districts = DistrictPlanner.get(provider, provider.getProfile());
         for (int i = 0 ; i < cnt ; i++) {
+            // 继续按各风格在规划网格中的地块数抽样。
             CityStyle cityStyle = Tools.getRandomFromList(rand, styleList, style -> (float) cityStyleCounter.get(style));
             String multiBuilding = cityStyle.getRandomMultiBuilding(rand, topleft);
             // 允许某些分区只提供单栋候选，未抽中时不创建残缺组合。
@@ -363,7 +366,7 @@ public class MultiChunk {
                 }
                 CityStyle cityStyle = City.getCityStyle(coord, provider, profile);
                 // 任何一格侵入受保护城区都整栋重试，跨区块部件不能截断。
-                if (districts != null && districts.conflicts(buildingCityStyle, coord)) {
+                if (districts != null && districts.conflicts(buildingCityStyle, coord, cityStyle)) {
                     return false;
                 }
                 if (Objects.equals(cityStyle, buildingCityStyle)) {

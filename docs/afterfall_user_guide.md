@@ -1,6 +1,6 @@
 # Lost Cities · AfterFall 新增功能使用说明
 
-适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.22`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。城市规划 V5.1、路网 V4.5、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
+适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.23`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。城市规划 V5.1.1、路网 V4.5、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
@@ -67,9 +67,11 @@
 
 ### 局部迁移与小片区降级
 
-从 afterfall.22 起，城市维度的 `afterfall:metro` 默认启用 [V5.0 局部迁移和 V5.1 碎片治理](afterfall_city_planning_v5.md)。两个布尔开关都在分区数据包 `districtprofiles/metro.json` 顶层。设置 `relocateCenters` 为 `false` 保留原址，设置 `reduceFragments` 为 `false` 关闭孤立片区降级。更改后重启，使用同种子的新世界验收。
+城市维度的 `afterfall:metro` 默认启用 [V5.0 局部迁移和 V5.1.1 分级降密](afterfall_city_planning_v5.md)。普通中心最多移动 8 区块，保留原半径。附近没有合格地形时仍沿用原址。
 
-普通中心最多移动 8 区块，保留原半径。附近没有合格地形时仍沿用原址。核心区与高密度区合并判断连通性，只有不足 16 区块、没有完整 3×3 地块、也没有有效中心的片区才改用住宅分区。山地水域不会补楼。用 `/lostcities debug` 查看主导中心原址、新址及降级原因。旧建筑不会重建，原世界边缘可能出现接缝。
+核心区与高密度区合并判断连通性。只有不足 16 区块、没有完整 3×3 地块且没有有效中心的小片区才降级。整片只要有一边接着可建的普通住宅区，就沿用公寓。其余孤立片区使用郊区的低层住宅和绿地，组合楼不能跨入。斜角相接不算连通，山地水域不会补楼。用 `/lostcities debug` 查看主导中心原址、新址和降级原因。
+
+三个布尔开关均位于分区数据包 `districtprofiles/metro.json` 顶层。将 `relocateCenters` 设为 `false` 保留原址，将 `reduceFragments` 设为 `false` 关闭全部降级。只关闭 `suburbanFragments` 则恢复 V5.1 的统一住宅降级。修改后重启，使用同种子的新世界验收。旧建筑不会重建，原世界边缘可能出现接缝。
 
 ### 调整分区和郊区形状
 

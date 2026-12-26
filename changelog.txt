@@ -1,3 +1,6 @@
+1.20-7.5.13-afterfall.23:
+- Isolated AfterFall inner-city fragments now use suburban homes and green spaces. Fragments sharing an edge with residential streets keep apartments. Large building complexes avoid the isolated lots.
+
 1.20-7.5.13-afterfall.22:
 - AfterFall city centers can move up to eight chunks to find connected building land. Small isolated high-rise districts now use residential buildings. Use /lostcities debug to inspect the changes.
 

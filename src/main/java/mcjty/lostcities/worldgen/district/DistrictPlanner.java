@@ -13,6 +13,7 @@ import mcjty.lostcities.worldgen.lost.BuildingInfo;
 import mcjty.lostcities.worldgen.lost.City;
 import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import mcjty.lostcities.worldgen.lost.cityassets.CityStyle;
+import mcjty.lostcities.worldgen.district.DistrictFragments.Decision;
 import mcjty.lostcities.worldgen.district.DistrictRules.Sample;
 import mcjty.lostcities.worldgen.district.DistrictRules.Zone;
 import net.minecraft.core.registries.Registries;
@@ -29,7 +30,9 @@ public final class DistrictPlanner {
     private final DistrictRules rules;
     private final SpecialPlanner special;
     private final LocalCityCenters centers;
-    private final Cache<ChunkCoord, Boolean> reductions;
+    private final Cache<ChunkCoord, Decision> reductions;
+    private final boolean suburbanFragments;
+    private final Set<ResourceLocation> suburbStyles = new HashSet<>();
     private final Map<String, Set<String>> traits = new HashMap<>();
 
     /** 每个区块只归属一个园区，半径单位为方块，中心单位为区块。 */
@@ -104,11 +107,19 @@ public final class DistrictPlanner {
                     continue;
                 }
                 styles.put(zone, style);
+                // 收集全部气候变体，组合楼选址可以跳过与郊区无关的风格。
+                if (zone == Zone.SUBURB) suburbStyles.add(style);
                 if (zone == Zone.INDUSTRIAL && config.specialZones().isEmpty()) {
                     industrialStyles.add(style);
                 }
             }
             mappings.put(name, styles);
+        }
+        // 同一片区可能跨气候组，缺少有效的默认郊区风格时统一沿用住宅降级。
+        boolean requested = reductions != null && config.suburbanFragments().orElse(metro);
+        suburbanFragments = requested && mappings.getOrDefault("default", Map.of()).containsKey(Zone.SUBURB);
+        if (requested && !suburbanFragments) {
+            LostCities.LOGGER.warn("Using residential fragments for {} because styles.default.suburb is unavailable", id);
         }
     }
 
@@ -207,25 +218,41 @@ public final class DistrictPlanner {
         Sample s = sample(pos);
         // 先按几何分区排除外圈，避免对无关邻区触发高度和园区规划。
         if (s.zone() == null || !s.zone().protectedArea()) return DistrictFragments.Cell.OUTSIDE;
-        if (Boolean.FALSE.equals(reductions.getIfPresent(pos))) return DistrictFragments.Cell.PROTECTED;
+        if (reductions.getIfPresent(pos) == Decision.KEEP) return DistrictFragments.Cell.PROTECTED;
         if (rawZone(pos) == null) return DistrictFragments.Cell.OUTSIDE;
         return s.distance() == 0 ? DistrictFragments.Cell.PROTECTED : DistrictFragments.Cell.INNER;
+    }
+
+    /** 先过滤几何用途，再核实资格。不能把山地、园区或另一次降级当作住宅街区。 */
+    private boolean residential(int x, int z) {
+        ChunkCoord pos = new ChunkCoord(owner.getType(), x, z);
+        return sample(pos).zone() == Zone.RESIDENTIAL && rawZone(pos) == Zone.RESIDENTIAL;
+    }
+
+    /** 调试信息使用实际生效的开关，包括风格缺失时的回退。 */
+    public boolean suburbanFragments() {
+        return suburbanFragments;
     }
 
     /** 已完成资格筛选后统一降级，保留原有城市合力、路网和特殊园区归属。 */
     public Zone zone(ChunkCoord coord) {
         Zone raw = rawZone(coord);
         if (reductions == null || raw == null || !raw.protectedArea()) return raw;
-        Boolean reduce = reductions.getIfPresent(coord);
-        if (reduce == null) {
+        Decision decision = reductions.getIfPresent(coord);
+        if (decision == null) {
             // 不在加载锁内访问邻区。并发冷算只写入相同的原始连通片结论。
             var component = new DistrictFragments(coord.chunkX(), coord.chunkZ(), this::innerCell);
-            reduce = component.reduce();
+            // 只有走完整片且命中降级条件时，才回调原始住宅查询。
+            decision = component.decision(suburbanFragments, this::residential);
             for (var point : component.visited()) {
-                reductions.put(new ChunkCoord(owner.getType(), point.x(), point.z()), reduce);
+                reductions.put(new ChunkCoord(owner.getType(), point.x(), point.z()), decision);
             }
         }
-        return reduce ? Zone.RESIDENTIAL : raw;
+        return switch (decision) {
+            case KEEP -> raw;
+            case RESIDENTIAL -> Zone.RESIDENTIAL;
+            case SUBURB -> Zone.SUBURB;
+        };
     }
 
     /** 标签重叠时按名称升序取第一组，单个维度只报告一次。 */
@@ -251,7 +278,11 @@ public final class DistrictPlanner {
     public CityStyle style(ChunkCoord coord) {
         Area area = area(coord);
         if (area != null) return AssetRegistries.CITYSTYLES.get(owner.getWorld(), area.style);
-        Zone zone = zone(coord);
+        return styleFor(coord, zone(coord));
+    }
+
+    /** 实际选楼与组合楼权重共用气候回退顺序。 */
+    private CityStyle styleFor(ChunkCoord coord, Zone zone) {
         if (zone == null) {
             return null;
         }
@@ -262,8 +293,26 @@ public final class DistrictPlanner {
         return selected == null ? null : AssetRegistries.CITYSTYLES.get(owner.getWorld(), selected);
     }
 
-    /** 按选中建筑池检查保护区，即使 80% 的风格覆盖率达标也不可侵入。 */
-    public boolean conflicts(CityStyle source, ChunkCoord coord) {
+    /** 区分普通郊区和降级的孤立地块。风格缓存可能比片区缓存保留得更久。 */
+    private boolean isolatedFragment(ChunkCoord coord, CityStyle actual) {
+        if (!suburbanFragments || !suburbStyles.contains(actual.getId())) return false;
+        Decision decision = reductions.getIfPresent(coord);
+        if (decision != null) return decision == Decision.SUBURB;
+        // 缓存淘汰后仅对原内两圈重算，普通郊区仍然允许组合楼。
+        Zone original = sample(coord).zone();
+        return original != null && original.protectedArea() && zone(coord) == Zone.SUBURB;
+    }
+
+    /** 孤立地块沿用原住宅权重，避免给同一规划网格额外抽取郊区组合楼。 */
+    public CityStyle multiWeightStyle(ChunkCoord coord, CityStyle actual) {
+        if (!isolatedFragment(coord, actual)) return actual;
+        CityStyle residential = styleFor(coord, Zone.RESIDENTIAL);
+        return residential == null ? actual : residential;
+    }
+
+    /** 整栋占地逐格避开孤立地块，即使跨区风格覆盖率达标也不可侵入。 */
+    public boolean conflicts(CityStyle source, ChunkCoord coord, CityStyle actual) {
+        if (isolatedFragment(coord, actual)) return true;
         if (!industrialStyles.contains(source.getId())) {
             return false;
         }
