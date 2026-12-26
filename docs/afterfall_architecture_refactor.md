@@ -115,6 +115,7 @@ flowchart TD
 
 | 对象与当前策略 | 处置建议 | 主要风险与验收 |
 | --- | --- | --- |
+| [边界藤蔓与部件调色板](afterfall_performance_plan.md#p3-仅在必要区段检查边界藤蔓) 自 `.28` 分别按单次修复和资源生命周期复用 | 藤蔓判断在移除后失效，独立调色板归部件，权重表随资源注册表重置 | 不跨修复保留区段判断，不按字符缓存随机结果。核查边界清除顺序、特殊信息及资源切换 |
 | [中心网格与迁移](../src/main/java/mcjty/lostcities/worldgen/district/LocalCityCenters.java#L40) 各 2,048，几何和降级决定各 16,384，园区网格 4,096、结果 16,384 | 已按维度有界，保持容量和懒计算。只增加按需统计 | 淘汰后原址、新址、等权裁决、碎片结果逐格一致 |
 | [原始道路布局](../src/main/java/mcjty/lostcities/worldgen/street/HierarchicalStreetPlanner.java#L40) 4,096 槽、[内街快照](../src/main/java/mcjty/lostcities/worldgen/street/StreetAccess.java#L44) 1,024 槽 | 保留按完整坐标核对和原子发布。槽冲突只会引发重算 | 不改成全局锁或每区块一份道路图。跨街区和桥头复查 |
 | `ChunkPlanner`、`City` 风格、`BiomeInfo`、`MultiChunk` 等静态定时缓存 | 按维度迁移，先保持各自键、有效期与使用中保护。清除全局预览重置依赖 | 活跃计划不可被换掉。不要在同一批同时更改键、失效策略和随机数 |

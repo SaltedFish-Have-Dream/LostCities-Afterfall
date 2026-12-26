@@ -1422,7 +1422,14 @@ public class LostCityTerrainFeature {
     private int generatePart(BuildingInfo info, IBuildingPart part, Transform transform,
                              int ox, int oy, int oz, HardAirSetting airWaterLevel,
                              Map<BlockState, BlockState> rotatedStates) {
-        CompiledPalette compiledPalette = computePalette(info, part);
+        Statistics.Sample sample = GenerationContext.sample();
+        long paletteStart = sample == null ? 0 : System.nanoTime();
+        // 保持基础层的惰性初始化时机，仍在部件处理之前解析建筑级调色板。
+        CompiledPalette base = info.getCompiledPalette();
+        // 仅切片内字符全部独立的内联部件可复用。编辑模式保留完整的分层映射。
+        CompiledPalette local = !profile.EDITMODE && part instanceof BuildingPart asset ? asset.getStandalonePalette() : null;
+        CompiledPalette compiledPalette = local != null ? local : appendPartPalette(base, part);
+        if (sample != null) sample.partPalette(paletteStart, local != null);
 
         boolean nowater = part.getMetaBoolean(ILostCities.META_NOWATER);
         boolean forcedAir = part.getMetaBoolean(ILostCities.META_FORCEDAIR);
@@ -1534,14 +1541,15 @@ public class LostCityTerrainFeature {
         return oy + part.getSliceCount();
     }
 
+    /** 支撑、桥梁、编辑及导出等调用可以查询切片外的字符，必须提供完整映射。 */
     public CompiledPalette computePalette(BuildingInfo info, IBuildingPart part) {
-        CompiledPalette compiledPalette = info.getCompiledPalette();
-        // Cache the combined palette?
+        return appendPartPalette(info.getCompiledPalette(), part);
+    }
+
+    /** 在建筑基础层之上按原顺序合并部件映射、别名和特殊方块信息。 */
+    private CompiledPalette appendPartPalette(CompiledPalette base, IBuildingPart part) {
         Palette partPalette = part.getLocalPalette(provider.getWorld());
-        if (partPalette != null) {
-            compiledPalette = new CompiledPalette(compiledPalette, partPalette);
-        }
-        return compiledPalette;
+        return partPalette == null ? base : new CompiledPalette(base, partPalette);
     }
 
     private BlockEntityType<?> getTypeForBlock(BlockState state) {

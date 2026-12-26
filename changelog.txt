@@ -1,3 +1,7 @@
+1.20-7.5.13-afterfall.28:
+- New chunks skip boundary sections that cannot contain vines and reuse self-contained part palettes and weighted block tables.
+- Detailed /lostcities stats now separates boundary vine checks and part palette preparation from the surrounding generation work.
+
 1.20-7.5.13-afterfall.27:
 - Chunk generation now allocates write buffers only for touched sections and releases them after the last commit.
 - /lostcities stats reports recent generation percentiles. Operators can start, stop and reset detailed timing and allocation measurements for the current dimension.

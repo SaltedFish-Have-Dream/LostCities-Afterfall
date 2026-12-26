@@ -1,8 +1,8 @@
 # AfterFall 定版后的性能优化计划
 
-**状态**　`afterfall.26` 完成 P2，`afterfall.27` 合并完成 P0 与 P1。已做同种子写入路径对照，完整游戏的吞吐、锁等待与 MSPT 仍待实测。
+**状态**　`afterfall.26` 完成 P2，`.27` 完成 P0 与 P1，`.28` 合并完成 P3 边界藤蔓过滤与 P4 部件调色板复用。下文列出两轮同种子隔离对照，整包吞吐、锁等待与 MSPT 仍待实测。
 
-**下一步建议**　用 `.27` 的详细统计核实新区块首生成瓶颈，再决定是否优化边界修复、调色板或缓存。现阶段无需先完成[整套架构重构](afterfall_architecture_refactor.md)。
+**下一步建议**　在相同资源的新世界比较 `.27` 和 `.28`。按生成场景核实 `VINES`、`PALETTE` 和 `PLACEMENT` 的耗时与调用分布，再决定 P5 邻接更新的范围。现阶段无需先完成[整套架构重构](afterfall_architecture_refactor.md)。
 
 ## 1. 定版基线（afterfall.25）
 
@@ -31,7 +31,7 @@
 1. [LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L102) 获取生命周期读锁，再按固定顺序锁住当前区块及周围八块对应的条带。锁内包括规划、写入和收尾。跨区块形状更新与边界清理依赖这个保护。
 2. [LostCityTerrainFeature.generate](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L215) 开启生成上下文，初始化写入缓冲，请求高度和楼栋信息。[ChunkPlanner](../src/main/java/mcjty/lostcities/worldgen/plan/ChunkPlanner.java#L40) 将高速、区块特征、楼栋结果分阶段按需计算。未知结构避让结果可能被重新计算。
 3. 城区内先确定组合楼和道路，再抽取单栋与朝向。普通地块仍可能做坡面衔接、桥梁、高速和散布建筑。城市外区块同样进入主生成与收尾流程。
-4. [部件铺设](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L1422) 逐列处理调色板、旋转、家具和待办，经 [ChunkDriver](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L267) 更新邻接形状并批量提交。末尾修正火把、提交写入并执行 [ChunkFixer](../src/main/java/mcjty/lostcities/worldgen/ChunkFixer.java#L56)。另有 [GlobalTodo](../src/main/java/mcjty/lostcities/worldgen/GlobalTodo.java#L49) 在服务端世界 tick 末尾执行。
+4. [部件铺设](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L1422) 逐列处理调色板、旋转、家具和待办，经 [ChunkDriver](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L267) 更新邻接形状并批量提交。末尾修正火把、提交写入并执行 [ChunkFixer](../src/main/java/mcjty/lostcities/worldgen/ChunkFixer.java#L136)。另有 [GlobalTodo](../src/main/java/mcjty/lostcities/worldgen/GlobalTodo.java#L49) 在服务端世界 tick 末尾执行。
 
 ## 3. 首批工作
 
@@ -46,7 +46,7 @@
 | `/lostcities stats stop` | 需二级权限。冻结详细窗口并显示报告。最近成功样本继续滚动 |
 | `/lostcities stats reset` | 需二级权限。清空结果并保留开关状态。停止后重置可释放直方图 |
 
-[入口](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L102)以纳秒计时，命令换算为毫秒。详细统计默认关闭。开启时，样本随线程内的生成上下文传递，按成功调用[一次归并](../src/main/java/mcjty/lostcities/varia/Statistics.java#L174)。各阶段使用固定容量直方图，分位数近似取上界，桶宽约 4%，首桶 1 微秒。未执行的阶段不计入该阶段的样本数。重置和停止后不接收旧窗口仍在进行的样本。清理维度时丢弃统计。
+[入口](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L102)以纳秒计时，命令换算为毫秒。详细统计默认关闭。开启时，样本随线程内的生成上下文传递，按成功调用[一次归并](../src/main/java/mcjty/lostcities/varia/Statistics.java#L208)。各阶段使用固定容量直方图，分位数近似取上界，桶宽约 4%，首桶 1 微秒。未执行的阶段不计入该阶段的样本数。重置和停止后不接收旧窗口仍在进行的样本。清理维度时丢弃统计。
 
 | 报告项 | 口径 |
 | --- | --- |
@@ -56,6 +56,8 @@
 | `HEIGHT`、`PLAN` | 主流程首次取高度图、取楼栋信息，含各自触发的嵌套查询和等待 |
 | `TERRAIN`、`PLACEMENT` | 城市整地、自然地块处理或城外路径，随后是实际建筑或街道铺设。铺设包含附加部件需要的中间提交 |
 | `COMMIT`、`FIX` | 本次调用的所有写入提交累计时间，以及提交后的回调和边界检查 |
+| `VINES` | `.28` 新增，属于 `FIX`。只计回调执行完毕后的边界扫描。另计 `maybeHas` 调用次数、直接读格数和成功移除数。读格数不含支撑检查内部读取 |
+| `PALETTE` | `.28` 新增，按区块累计 `generatePart` 逐格循环之前准备调色板的时间，含首次独立编译及其竖切片初始化。另计部件铺设数和独立路径使用数（含首次），以及本次生成上下文内所有层的实际编译数和新建权重表数。后两项也可发生在本阶段以外 |
 | `BUILDING`、`STREET`、`OUTSIDE`、`EDIT` | 按建筑、街道或公园、城外或自然空地、编辑模式划分的生成体时间。预览、导图和独立球体通道不计入 |
 | 分配与工作量 | 主线程或工作线程从创建详细样本后到生成结束的本线程分配增量，计数器不可用时显示提示。另列区段数组数、提交数、组合楼消耗的选址次数、同一规划条目因上次结果不可缓存而重试的次数 |
 
@@ -66,7 +68,7 @@
 **已在 `afterfall.27` 实施。** `.26` 在绑定和每次提交后均分配全部区段。JDK 17.0.12 开启压缩对象指针时，24 个区段的包装对象和方块引用数组单批实测 394,176 字节。常规区块分配两批，附加部件触发中间提交时分配三批。
 
 1. [绑定](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L35)只建立索引和高度图。[首次写入](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L446)或回填读取时才创建区段。显式空气仍占槽。条件填充跳过未缓存格，沿用原顺序、范围上界和高度回扫规则。保留只写空气的区段不单独提交的行为。
-2. [附加部件](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L1859)调用 [actuallyGenerate](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L48) 做中间提交，清空索引和临时高度图，后续读取可看到已提交的世界。主生成和[球体](../src/main/java/mcjty/lostcities/worldgen/gen/Spheres.java#L26)用 [finish](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L54) 最终提交，直接释放引用。区段访问用 try-with-resources 关闭，异常退出同样解绑。
+2. [附加部件](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L1867)调用 [actuallyGenerate](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L48) 做中间提交，清空索引和临时高度图，后续读取可看到已提交的世界。主生成和[球体](../src/main/java/mcjty/lostcities/worldgen/gen/Spheres.java#L26)用 [finish](../src/main/java/mcjty/lostcities/worldgen/ChunkDriver.java#L54) 最终提交，直接释放引用。区段访问用 try-with-resources 关闭，异常退出同样解绑。
 3. 未加入数组池或跨区块状态复用。随机源、模板权重、形状回调、区段和方块提交顺序、四类高度图更新方式不变。
 
 ### 同种子性能对照（.26 与 .27）
@@ -95,7 +97,7 @@
 
 - 原先 `af_city` 的两种爆炸概率均为零，伤害区域首次构建仍遍历 7×7 共 49 个位置。碎片阶段另查八邻。现在两条调用路径均已删除。生成器不再处理临街树叶的逐列探地，也不再编译、复制调色板损毁映射。
 - [建筑抽签](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1129)保留截断高度和概率原本占用的两次抽取，子楼继承路径不增加抽取。[浮岛地基](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L107)保留旧噪声序列位置。普通维度不再构造这几组噪声。每套生成缓冲减少三份 256 格 `double` 数组，共 6 KiB 元素空间。
-- [提交后修复](../src/main/java/mcjty/lostcities/worldgen/ChunkFixer.java#L56)仍执行原来的区块回调及邻接藤蔓检查。保留公园、模板内植物、结构避让、照明和战利品处理。游戏过程中的爆炸不受影响。
+- [提交后修复](../src/main/java/mcjty/lostcities/worldgen/ChunkFixer.java#L136)仍执行原来的区块回调及邻接藤蔓检查。保留公园、模板内植物、结构避让、照明和战利品处理。游戏过程中的爆炸不受影响。
 
 **同种子离线核验**　使用第 1 节种子及第 5 节窗口，在内存中按工程映射加载两版发行包。18 份实例预设去除 21 个退役字段后，导出内容逐项一致。旧 `setRuinChance` 调用不会改变新预设。 两版发行包内的 362 份资源、路网、分区与城际高速包的类文件分别一致。公开损毁查询、事件与预设接口的签名未变。
 
@@ -105,15 +107,64 @@
 
 ### P3　仅在必要区段检查边界藤蔓
 
-[边界修复](../src/main/java/mcjty/lostcities/worldgen/ChunkFixer.java#L23) 扫描 18×4 + 14×4 共 128 列，每列从表面向下扫至世界底部。若所有起点均为 Y=67 且下界为 −64，一次会查询 16,896 个方块。该数字只是示例。移除主动生成藤蔓后，原版或其他模组的藤蔓仍可能失去支撑。
+**已在 `afterfall.28` 实施。** [边界修复](../src/main/java/mcjty/lostcities/worldgen/ChunkFixer.java#L29)仍以原顺序检查区块内外边界 `18×4 + 14×4 = 128` 列，每列重新读取表面高度，向下检查至世界底部。自然藤蔓和模组的 `VineBlock` 子类仍可能因施工失去支撑。
 
-先统计实际列数、访问格数、含藤蔓区段与清除数。若占用明显，尝试用 `LevelChunkSection.maybeHas` 和原有 `instanceof VineBlock` 规则排除确定无藤蔓的区段。仅在本次修复内复用可靠的否定结果。保留原列顺序、自上而下的生存检查、边界两侧、既有区块可见范围及变更后重新核查。无法保证结果时走原路径，避免强制加载相邻区块。
+- 对 `WorldGenRegion` 中高度查询已经访问的区块，通过 `getSections()` 取得实际区段，包括只读代理背后的区段。以 `maybeHas` 排除确定没有藤蔓的区段。全局调色板、未知区段、无法可靠判断的区段或其他世界访问器继续逐格读取。
+- 本次修复只保留九宫格各区段的判断结果。负坐标向下对齐到 16 格区段。每次尝试移除之后清空判断，防止沿用此前的空区段结论。检查支撑及移除仍通过原世界接口执行。
+
+### P4　复用独立部件调色板与权重表
+
+**已在 `afterfall.28` 实施。** [铺设入口](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L1422)保留基础调色板的初始化时机。仅在普通铺设中尝试复用[部件内联映射](../src/main/java/mcjty/lostcities/worldgen/lost/cityassets/BuildingPart.java#L148)。首次使用时与竖切片共用部件锁，完整构造后发布。直接按列高填充字符数组，整列空格仍跳过，其他列的空格也须能解析。
+
+- 内联调色板必须覆盖所有实际读取的字符，且不含别名。缺字、引用外部调色板、别名、编辑模式、支撑与桥梁的完整查询均保留原分层合并。部件只保存一份独立结果或不适用标记，不按城市、维度或基础调色板组合建表。
+- [权重表](../src/main/java/mcjty/lostcities/worldgen/lost/cityassets/CompiledPalette.java#L42)以有序权重和实际方块状态为键，按原规则填满 128 槽，共用只读数组。注册表重置时释放共享表和部件注册项。取样仍由每格原有随机源决定，旋转、特殊信息、方块实体 NBT 复制与提交保持原时序。
+- 特殊信息按原始字符查找，保留 `getInfo(Character)` 调用入口。主映射维持原迭代次序，`getCharacters()` 返回只读视图。扩展工具要编辑字符集合时须先复制。
+
+### 同种子 CPU 对照（.27 与 .28）
+
+**范围。** 使用种子 `-8354296758644124699` 和第 5 节窗口中的坐标派生可重复输入。两版使用工程编译的生成类，JDK 17.0.12、G1、固定 768 MiB 堆、单工作线程。每项均在 3 个独立 JVM 预热后交错测量。用 `ThreadMXBean` 对整批读取本线程 CPU 时间，避免约 15.625 ms 的计时粒度影响单次测量。游戏内 `stats` 报告的是墙钟时间。各表的单位和负载权重不同，不能相加或直接换算为整包提速。
+
+**P3 边界扫描。** 复用 Minecraft 的 `PalettedContainer`、`BlockPos` 和工程的区块坐标。模拟区域、区块、方块状态与藤蔓支撑。每场景 32 个坐标，按预热速度分别调节批次重复次数，计入移除后的复位，不含生成后回调。表中为 24 轮单次 CPU 均值的中位数，等权行先对每轮四场景取均值。
+
+| 模拟边界 | 平均逐格读取，旧 → 新 | CPU μs/区块，旧 → 新 | 降幅 |
+| --- | ---: | ---: | ---: |
+| 无藤蔓 | 17,297 → 0 | 202.67 → 6.76 | 96.67% |
+| 稀疏，3 串存活 | 17,338 → 1,244 | 207.43 → 21.45 | 89.66% |
+| 密集，36 串存活 | 17,333 → 11,288 | 213.93 → 146.48 | 31.53% |
+| 8 串各 4 格级联移除 | 17,318 → 3,369 | 207.62 → 52.25 | 74.83% |
+| **四场景等权** | | **213.81 → 56.47** | **73.59%** |
+
+四场景各 24 对均改善。等权平均分配由每次 3,072 降至约 2,137 字节，密集场景因额外区段记录等开销由 3,072 升至约 3,291 字节。128 个坐标正逆序各一次，另加 160 批边界和回退，共 416 批。128 列高度轨迹摘要、80,848 次生存检查、44,155 次移除尝试的顺序和边界终态均一致。含负高度、删除失败、跨区段重新引入、全局调色板和不支持区段查询等 14 种场景。
+
+**P4 部件调色板。** 读取实例 KubeJS 中 946 个部件。用工程的资源解码器、`BuildingPart`、`CompiledPalette` 和 `GenerationContext`，以完整状态字符串标识模拟方块，预先合并 56 个字符的 standard 基础层。计入生成上下文打开和释放、部件调色板准备、逐格取状态和特殊信息、结果摘要。排除 JSON 读取、模板选址、实际方块注册、旋转、邻接更新及写入世界。下表按本线程累计 CPU 时间除以总次数，降幅按未取整数据计算。
+
+| 负载 | 每版次数 | CPU μs/部件，旧 → 新 | 降幅 |
+| --- | ---: | ---: | ---: |
+| 首次使用全部部件，含竖切片构造 | 45,408 | 40.60 → 14.45 | 64.41% |
+| 重复铺设道路 | 245,760 | 15.26 → 9.35 | 38.75% |
+| 重复铺设郊区 | 245,760 | 9.03 → 7.12 | 21.13% |
+| 重复铺设公寓 | 245,760 | 9.16 → 7.63 | 16.67% |
+| 重复铺设核心区测试高楼 | 245,760 | 7.12 → 5.40 | 24.11% |
+| **四类等权混合，重复铺设** | **245,760** | **11.83 → 8.65** | **26.88%** |
+| 缺字、别名等 5 个小型回退样本 | 2,359,296 | 0.735 → 0.669 | 9.01% |
+
+- 首次使用按每个 JVM 16 对计算。每轮在计时外重新构造部件并清空权重表。单件线程分配从约 180,287 降至 43,333 字节。另做 786,432 次标准基础层编译和单字符存在性查询，CPU 均值从 3.32 降至 1.69 μs。
+- 重复铺设按每个 JVM 8 对计算。四组分别从 500、166、100、33 个部件中按种子抽样。等权混合单独生成 1,024 个任务，每轮重复 10 次。每件线程分配从约 20,190 降至 7,815 字节，Windows 线程周期计数在 24 对中均下降。分配量不代表常驻内存，首次使用后的独立调色板会随部件保留至资源释放。
+- 两版按正序与逆序核对 946 个实例部件和 5 个合成回退样本。共 1,557,523 个逐格字符，含 89,654 次加权抽取。逐格状态与特殊信息、每部件后续 128 次随机索引、27,934 项局部定义及随机表各槽的摘要均匹配。实例部件均可独立解析，3,891 个权重数组复用为 20 个。资源池按实际内容计数，不保证其他数据包也有相同比例。
+- 详细统计复核中，首次铺设 946 件共编译 946 次、展开 20 张表，第二次累计铺设 1,892 件时编译和展开次数均未增加。8 线程 128 次并发首用、重置后重新编译、外部引用、空白列、别名、极端权重截断与总量不足报错均通过核对。
+- 另按 P2 方法读取两个发行包，在 125,750 个坐标上核对建筑随机数与调色板索引序列，抽样比较 326,400 个浮岛地基噪声值，未发现差异。
+
+| 发行包 | 本轮 SHA-256 |
+| --- | --- |
+| `.27` 基线 | `279CD860DE79C68AEE64029293AD0D84D535846980FB022C08BB353A61C981B3` |
+| `.28` 合并版 | `781F5CE8A69DE5B460269C4DA5A144F5388AA35F03D6CC42BF5E46585AAFE1D3` |
+
+**实机待验。** 以上对照未启动 Forge 世界。按第 5 节用 `af_city` 检查自然藤蔓跨区块失去支撑后的级联清除、道路裂纹和杂物、旋转公寓与郊区住宅中的家具朝向和 NBT、组合楼接缝，并复核编辑预览和资源重新加载。两版各走相同路线，比对实际首次生成区块数、MSPT 和耗时分布。
 
 ## 4. 按测量结果排队的工作
 
 | 候选 | 重点证据与触发条件 | 首选动作与风险 |
 | --- | --- | --- |
-| 调色板与精装部件 | [computePalette](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L1537) 合并局部调色板会复制两张映射。[CompiledPalette](../src/main/java/mcjty/lostcities/worldgen/lost/cityassets/CompiledPalette.java#L42) 为每个随机条目展开 128 槽。实例 afterfall 命名空间的 500 份部件文件共含 3,891 条随机表，数量仅表示资源规模 | 先量实际重复编译次数。尝试按资源生命周期复用不可变权重表，保留局部覆盖、别名、特殊信息和逐格随机抽取。已有竖切片和单栋旋转缓存，避免再存全部最终结果 |
 | 形状更新和家具 | `ChunkDriver.correct` 对单次写入查询当前区块并处理四邻。记录区域查找、形状回调、方块实体和待办分布 | 优先复用已确认属于当前坐标的区块引用。保留邻块自身的更新，即使放置普通方块也可能改变隔壁围墙、楼梯或模组家具 |
 | 组合楼与路网 | [MultiChunk](../src/main/java/mcjty/lostcities/worldgen/lost/MultiChunk.java#L84) 在网格首次计算时统计 100 格风格，候选和重试可能反复检查相同位置。[道路预览](../src/main/java/mcjty/lostcities/worldgen/lost/MultiFrontage.java#L32) 已在网格内复用 | 记录每栋实际尝试次数、失败原因和重复查格数。若高，按需复用稳定的单格信息。占地、地坪、入口、地下室和临时结构判断仍按候选处理，保持随机数顺序与 64 次预算 |
 | 高度与选址 | [高度查询](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L716) 已合并在途采样。[中心](../src/main/java/mcjty/lostcities/worldgen/district/LocalCityCenters.java#L40)、分区、园区、道路均已有缓存 | 分开记录真实采样次数、命中率、等待和淘汰。先减少同输入重复访问，不放大采样步长，不改变山水过滤、局部迁移和孤岛判定 |
@@ -128,9 +179,10 @@
 | P0 测量 | 默认开销极低，详细窗口按需开启 / 低 | `.27` 已完成 |
 | P1 最终释放及按需分配 | 缓冲分配量收益高，端到端待测 / 中 | `.27` 已完成 |
 | P2 原生做旧与爆炸退役 | 预计中等，依赖生成范围与缓存命中 / 全局行为变化见上文 | `.26` 已完成 |
-| P3 边界扫描 | 若无藤蔓区段占比高，预计中等 / 中 | 1～2 人日 |
+| P3 边界扫描 | 无藤蔓或稀疏时局部收益高，密集时收益收窄 / 中 | `.28` 已完成 |
+| P4 调色板 | 重复铺设收益中等，按资源保留独立编译结果 / 低～中 | `.28` 已完成 |
 
-P0 和 P1 已合并交付。P3 及后续工作按实机瓶颈决定，避免同时更改锁、缓存生命周期与规划规则。
+P0～P4 已完成。后续按实机瓶颈决定，避免同时更改锁、缓存生命周期与规划规则。
 
 1. **固定环境。** 相同 JVM、堆、工作线程、视距、模拟距离和资源，先重复基线确认波动。每版用独立新世界或同一份未探索区域的副本。先测冷启动，再测等量预热后的持续探索。每场景至少 3 组交错配对，样本过少时标记 P99 不稳定。
 2. **分场景。** 复用原种子区块 X −98～151、Z −429～73 的规划窗口，仅作坐标回归。实景另按荒野过渡、核心高楼、精装郊区、园区、河岸桥梁分组，覆盖单人直线探索、相邻与远距离并发、回访、重登、切换世界。长测至少 15 分钟，含扩图、停留、再次扩图。记录总完成数和各类区块占比。

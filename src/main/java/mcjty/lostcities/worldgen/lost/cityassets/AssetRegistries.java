@@ -31,6 +31,7 @@ public class AssetRegistries {
     private static volatile boolean loaded = false;
     private static volatile boolean loadedPredefined = false;
 
+    /** 切换资源时同时释放部件编译结果和去重后的权重表。 */
     public static synchronized void reset() {
         VARIANTS.reset();
         CONDITIONS.reset();
@@ -41,6 +42,7 @@ public class AssetRegistries {
         MULTI_BUILDINGS.reset();
         STYLES.reset();
         PALETTES.reset();
+        CompiledPalette.resetWeightTables();
         PREDEFINED_CITIES.reset();
         PREDEFINED_SPHERES.reset();
         SCATTERED.reset();

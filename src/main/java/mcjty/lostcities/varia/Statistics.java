@@ -20,7 +20,7 @@ public final class Statistics {
     /** 场景行与生成体使用相同的起止点，各阶段可以嵌套，不应相加。 */
     public enum Phase {
         ENTRY, LIFECYCLE, NEIGHBORS, GENERATE, HEIGHT, PLAN, TERRAIN, PLACEMENT, COMMIT, FIX,
-        BUILDING, STREET, OUTSIDE, EDIT
+        BUILDING, STREET, OUTSIDE, EDIT, VINES, PALETTE
     }
 
     private static final Phase[] PHASES = Phase.values();
@@ -28,10 +28,16 @@ public final class Statistics {
     /** 所有耗时均为纳秒。详细窗口的分位数取桶上界，最近样本直接排序。 */
     public record Timing(Phase phase, long count, double mean, long min, long p50, long p95, long p99, long max) {}
 
+    /** 边界检查中的区段查询次数、直接方块读取次数及成功清除数。 */
+    public record VineStats(long queries, long reads, long removed) {}
+
+    /** 铺设次数、独立部件次数，以及采样期间所有实际编译和展开次数。 */
+    public record PaletteStats(long parts, long standalone, long compiled, long expanded) {}
+
     /** 命令线程只读取不可变快照，避免在生成锁内拼接消息。 */
     public record Report(Timing recent, long failures, boolean recording, List<Timing> details, long errors,
                          long elapsed, long commits, long sections, long attempts, long retries,
-                         long bytes, long measured) {}
+                         long bytes, long measured, VineStats vines, PaletteStats palettes) {}
 
     /** 仅在管理员开启详细采样后查询 JVM 计数器，不修改全局监控设置。 */
     private static final class Allocation {
@@ -67,6 +73,8 @@ public final class Statistics {
         private int commits;
         private int attempts;
         private int retries;
+        private int vineQueries, vineReads, vinesRemoved;
+        private int parts, standalone, compiled, expanded;
 
         /** 记录生命周期锁及必要的维度刷新耗时。 */
         private Sample(Window window, long entry, long acquired) {
@@ -96,6 +104,30 @@ public final class Statistics {
             sections += arrays;
         }
 
+        /** 整次边界扫描结束后一次性登记，排除生存判断内部的附加读取。 */
+        public void vines(int queries, int reads, int removed) {
+            vineQueries += queries;
+            vineReads += reads;
+            vinesRemoved += removed;
+        }
+
+        /** 仅测量逐格铺设前的调色板准备，独立路径包含首次编译。 */
+        public void partPalette(long started, boolean independent) {
+            end(Phase.PALETTE, started);
+            parts++;
+            if (independent) standalone++;
+        }
+
+        /** 统计本线程实际编译的基础层、合并层和独立部件。 */
+        public void compiledPalette() {
+            compiled++;
+        }
+
+        /** 只有实际创建了新的 128 槽权重表才计数。 */
+        public void expandedWeights() {
+            expanded++;
+        }
+
         /** 只在实际消耗一次组合楼选址预算时累加。 */
         public void attempt() {
             attempts++;
@@ -112,6 +144,8 @@ public final class Statistics {
         final long start = System.nanoTime();
         final Histogram[] times = new Histogram[PHASES.length];
         long elapsed, errors, commits, sections, attempts, retries, bytes, measured;
+        long vineQueries, vineReads, vinesRemoved;
+        long parts, standalone, compiled, expanded;
 
         /** 初始化各阶段的累积器。 */
         Window() {
@@ -201,6 +235,13 @@ public final class Statistics {
             active.sections += sample.sections;
             active.attempts += sample.attempts;
             active.retries += sample.retries;
+            active.vineQueries += sample.vineQueries;
+            active.vineReads += sample.vineReads;
+            active.vinesRemoved += sample.vinesRemoved;
+            active.parts += sample.parts;
+            active.standalone += sample.standalone;
+            active.compiled += sample.compiled;
+            active.expanded += sample.expanded;
             if (sample.allocated >= 0 && allocated >= sample.allocated) {
                 active.bytes += allocated - sample.allocated;
                 active.measured++;
@@ -237,7 +278,8 @@ public final class Statistics {
     /** 仅在查询时读取直方图，空窗口不展示伪造的耗时。 */
     public synchronized Report report() {
         Timing latest = recentTiming();
-        if (last == null) return new Report(latest, failures, false, List.of(), 0, 0, 0, 0, 0, 0, 0, 0);
+        if (last == null) return new Report(latest, failures, false, List.of(), 0, 0, 0, 0, 0, 0, 0, 0,
+                new VineStats(0, 0, 0), new PaletteStats(0, 0, 0, 0));
         List<Timing> details = new ArrayList<>();
         for (Phase phase : PHASES) {
             Histogram h = last.times[phase.ordinal()];
@@ -245,6 +287,8 @@ public final class Statistics {
         }
         long elapsed = active == null ? last.elapsed : System.nanoTime() - last.start;
         return new Report(latest, failures, active != null, List.copyOf(details), last.errors, elapsed,
-                last.commits, last.sections, last.attempts, last.retries, last.bytes, last.measured);
+                last.commits, last.sections, last.attempts, last.retries, last.bytes, last.measured,
+                new VineStats(last.vineQueries, last.vineReads, last.vinesRemoved),
+                new PaletteStats(last.parts, last.standalone, last.compiled, last.expanded));
     }
 }

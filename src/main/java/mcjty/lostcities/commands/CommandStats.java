@@ -62,6 +62,11 @@ public final class CommandStats {
                     "%.1f KiB/次", (double) report.bytes() / report.measured() / 1024);
             send(source, "线程分配 %s  区段数组 %d  提交 %d  组合楼尝试 %d  规划重算 %d",
                     allocation, report.sections(), report.commits(), report.attempts(), report.retries());
+            Statistics.VineStats vines = report.vines();
+            send(source, "边界藤蔓  区段查询 %d  逐格读取 %d  已清除 %d", vines.queries(), vines.reads(), vines.removed());
+            Statistics.PaletteStats palettes = report.palettes();
+            send(source, "部件铺设 %d  独立调色板 %d  各层编译 %d  新建权重表 %d",
+                    palettes.parts(), palettes.standalone(), palettes.compiled(), palettes.expanded());
             if (!report.details().isEmpty()) {
                 send(source, "详细窗口分位数为估计值，阶段有重叠。");
                 for (Statistics.Timing timing : report.details()) {
