@@ -45,7 +45,7 @@
 
 ### 2.3 生命周期分散，清空和淘汰的语义不同
 
-[DefaultDimensionInfo](../src/main/java/mcjty/lostcities/worldgen/DefaultDimensionInfo.java#L62) 已拥有分区、路网、高速规划器。区块计划、风格、群系、铁路、部分建筑决策仍由各类静态持有。[ChunkCoord](../src/main/java/mcjty/lostcities/varia/ChunkCoord.java) 只含维度键和坐标。同名维度跨世界切换时，旧静态数据的隔离依靠清理时机。
+[DefaultDimensionInfo](../src/main/java/mcjty/lostcities/worldgen/DefaultDimensionInfo.java#L63) 已拥有分区、路网、高速规划器及符合条件的铁路缓存。区块计划、风格、群系、铁路回退及禁轨、部分建筑决策仍由各类静态持有。[ChunkCoord](../src/main/java/mcjty/lostcities/varia/ChunkCoord.java) 只含维度键和坐标。同名维度跨世界切换时，旧静态数据的隔离依靠清理时机。
 
 自 `afterfall.30` 起，[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L205) 在服务端启动前和停止后统一调用 [LostCityFeature.cleanUp](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L236)，在生命周期写锁内关闭维度服务、释放 API 包装和共享生成数据。区块待办和编辑索引只在服务端边界清空。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L246) 仍有独立的清理路径。跨世界释放及同世界内各表增长的隔离对照见[性能记录](afterfall_performance_plan.md)。部分静态表仍没有容量上限。
 
@@ -120,13 +120,13 @@ flowchart TD
 | [原始道路布局](../src/main/java/mcjty/lostcities/worldgen/street/HierarchicalStreetPlanner.java#L40) 4,096 槽、[内街快照](../src/main/java/mcjty/lostcities/worldgen/street/StreetAccess.java#L44) 1,024 槽 | 保留按完整坐标核对和原子发布。槽冲突只会引发重算 | 不改成全局锁或每区块一份道路图。跨街区和桥头复查 |
 | `ChunkPlanner`、`City` 风格、`BiomeInfo`、`MultiChunk` 等静态定时缓存 | 按维度迁移，先保持各自键、有效期与使用中保护。清除全局预览重置依赖 | 活跃计划不可被换掉。不要在同一批同时更改键、失效策略和随机数 |
 | [基础高度与在途采样](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L716) 已属于地形生成器 | 保留同一采样格并发请求合并和异常清理。将规划用原始高度与本次写入用的地形修整结果分开传递 | 某些模式仍会[写回高度](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L545)。先保留现行模式行为，V5.2 只读取稳定原始高度 |
-| [铁路](../src/main/java/mcjty/lostcities/worldgen/lost/Railway.java#L334) 按区块静态缓存，含无铁路结果 | 优先迁移所有权。在确认无写回的路径上试验限容，先量化命中与保留量 | `BLOCK_RAILWAY` 会由 [建筑碰撞处理](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1137) 写回 `NOTHING`。直接淘汰可能让铁路重新出现 |
+| [铁路](../src/main/java/mcjty/lostcities/worldgen/lost/Railway.java#L342) 自 `.31` 在符合条件的维度内限容 | [RailwayCache](../src/main/java/mcjty/lostcities/worldgen/lost/RailwayCache.java) 只保存候选行列的判定，每维度至多 32,768 条。其他模式沿用原表 | `BLOCK_RAILWAY` 下的[建筑碰撞处理](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1137) 仍显式禁轨。共享表保留禁轨标记，对外返回 `NOTHING` |
 | [散落建筑](../src/main/java/mcjty/lostcities/worldgen/gen/Scattered.java#L38) 按维度、种子、区域保存计划，包含无效结果 | 先隔离到维度。记录正负命中、区域数和构造开销，确认只依赖稳定输入后再限容 | 计算会读楼栋和高度。部分区域重新抽签可造成跨区块建筑断裂 |
 | [结构避让](../src/main/java/mcjty/lostcities/worldgen/lost/StructureAvoidance.java#L71) 按整栋占地共享决定 | 维度内保留整栋一致决定，首轮不增加容量淘汰。单块未知结果继续走 `Staged` | 整栋检查会跳过当前区域中不可读的结构引用，和单块 `UNKNOWN` 处理不同。另一子块重算时可见范围可能不同 |
 | [城际高速](../src/main/java/mcjty/lostcities/worldgen/highway/HighwayPlanningService.java) 的在途任务、[规划器](../src/main/java/mcjty/lostcities/worldgen/highway/IntercityHighwayPlanner.java) 的有界结果、[枢纽存档](../src/main/java/mcjty/lostcities/worldgen/LostCityHighwayData.java) | 分开统计。保留任务合并、结果复用、维度签名和空枢纽的持久化 | 在途任务不能当作普通条目移除。持久化数据随探索增长应单独记录，不能用清缓存的方式删除 |
 | 传统高速 X/Z 表、球形城市缓存、预设索引 | 只在对应模式或资源使用时评估，核对资源重载及维度生命周期 | `af_city` 使用城际高速，传统高速的缓存变化不能计作它的收益 |
 
-**铁路试点。** 当前实例的 `afterfall:city` 世界风格采用 `railwayavoidance = ignore`。先对照未限容基线，再按实测重复访问范围选择两档容量，观察高速沿线冷探索和折返重访。保留普通铁路计算与建筑阻断两种来源的区别。对于启用 `BLOCK_RAILWAY` 的预设，只有把冲突结论从可淘汰的线路结果中分离，并验证所有读者、淘汰和重启结果后，才允许切换淘汰策略。无法保证等价时保留原策略并单列风险。
+**铁路试点。** `afterfall.31` 按实际地形、预设、道路、高速和世界风格选择缓存。当前实例的 `af_city` 满足条件。车站和邻轨在缓存锁外计算，再原子发布。显式禁轨优先于本维度缓存。启用 `BLOCK_RAILWAY` 时，相邻线路可能依赖首次判定顺序，整条路径仍用原表。完整准入条件、长探索及回访结果见[性能记录](afterfall_performance_plan.md#p62-railway)。
 
 **定时清理。** [TimedCache](../src/main/java/mcjty/lostcities/varia/TimedCache.java#L59) 的 `computeIfAbsent` 在 Map 的计算回调中运行构建函数，而 `withPinnedValue` 先登记使用者，再在回调外执行阶段工作。不要把耗时的邻居搜索、事件或高速等待搬进 Map 回调。默认有效期 300 秒，活跃访问约每 150 秒有机会触发一次全表检查。这里可能出现清理尖峰，需从录制中核实。若确为瓶颈，再单独比较分批清理和现状，保留使用中保护、异常释放与过期语义。
 
@@ -198,7 +198,7 @@ flowchart TD
 | R0 固定基线 | 保存构建、预设、资源、坐标和生成顺序清单。采集原版性能分布、导图和建筑样本 | 中 / 低 | 1～2 | 同一基线重复运行，已知变动与稳定字段分开记录 |
 | R1 普通城市与资格 | 先分离中心枚举、贡献统计，再提取普通因子和原始资格。园区只向普通因子取值。保留原调用入口转发 | 高 / 高 | 3～5 | 主导中心、半径、未截断总和、建城资格、分区、园区和风格逐格一致。高速仍独立 |
 | R2 道路读取边界 | 提取道路预览和地面条件查询，切换组合楼、单体、地图与调试调用。保持 V4.5 算法 | 中 / 高 | 2～4 | 原始和有效路型分别一致，桥头、跨网格临街、原始空地上的支路未丢失 |
-| R3 维度与缓存 | 先迁移独立性较好的群系、风格与等级，再迁移区块计划和组合楼，最后隔离铁路并评估限容。逐项复测 | 高 / 高 | 3～5 | 同进程换世界、预览、并发访问和缓存淘汰后结果稳定。受控缓存有数据可查，未证实能重算的决定保留原策略 |
+| R3 维度与缓存 | 铁路已先行试点。其余可先迁移独立性较好的群系、风格与等级，再迁移区块计划和组合楼。逐项复测 | 高 / 高 | 3～5 | 同进程换世界、预览、并发访问和缓存淘汰后结果稳定。受控缓存有数据可查，未证实能重算的决定保留原策略 |
 | R4 建筑选址 | 分开提取单体选择、特征协调和整栋根区块访问。维持事件、预设建筑优先级和随机序列 | 高 / 高 | 3～5 | 整栋占地、朝向、层数、地下室、入口、单体 ID、绿地和监听器替换结果一致 |
 | R5 清理实验模式 | 已在 afterfall.24 单独完成代码、配置说明和离线对照 | 中 / 中 | 1～2 | 三种保留模式在新世界、预览及重启后正确。已停用的配置有诊断信息 |
 | R6 集成验收 | 完整构建、同种子复查、长距离探索、独立服务端与客户端人工验收，记录偏差及性能结论 | 中 / 中 | 2～3 | 第 8 节的稳定字段、实际外观、并发与性能条件通过 |
@@ -228,7 +228,7 @@ flowchart TD
 | R1 影响和资格查询 | 低 | 可复用同一份几何样本，减少重复遍历 | 若每次分配贡献列表或提前算完邻区，首次探索会变慢。核对中心枚举和高度采样次数 |
 | R2 道路读取 | 低 | 减少错误的反向查询，保留街区快照复用 | 若预览触发组合楼或每个地块重建道路，代价会放大。记录街区构建、桥梁回退与支路采样量 |
 | R3 归属迁移 | 低 | 缩短旧维度引用存活时间，减少预览与服务端互相影响 | 多维度同时活跃时容量会叠加。按维度统计实际条目和保留字节 |
-| R3 铁路限容和定时清理策略 | 中等，方向待测 | 长途探索下可能降低峰值堆和全表清理尖峰 | 容量过小会增加折返重算、邻区查询和等待。热点命中下降时优先撤销限容调整 |
+| R3 铁路限容和定时清理策略 | 铁路保留量收益高，CPU 随路线变化 | `.31` 长探索离线对照少保留约 36～45 MiB。定时表清理策略未变 | 远端回访可能增加重算和邻区查询。缩容前先测实机折返路线 |
 | R4 建筑拆分 | 低 | 明确结果复用范围，减少重复构建机会 | 额外中间对象、重复触发特征事件和根区块重复求值。核对每区块分配量和事件次数 |
 | R5 模式清理、API 和构建整理 | 极低 | 主要降低维护和发布成本 | 模式判断大多在创建设置时发生，清理旧枚举对常规帧率收益有限 |
 | 后续方块生成拆分、跨区块决策改造 | 中等 | 可按采样结果局部降低分配或长期保留 | 避免每体素间接调用和重复结构扫描。若引入并行写入或多次全域搜索需另行评估 |

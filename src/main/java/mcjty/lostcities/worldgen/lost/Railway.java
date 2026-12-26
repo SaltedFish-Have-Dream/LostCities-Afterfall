@@ -91,9 +91,11 @@ public class Railway {
         }
     }
 
+    // 共享表保留旧模式的首次判定和显式禁轨。专用标记只在表内使用，对外仍返回 NOTHING 单例。
     private static final Map<ChunkCoord, RailChunkInfo> RAIL_INFO = new ConcurrentHashMap<>();
+    private static final RailChunkInfo BLOCKED = new RailChunkInfo(NONE, BI, 0, 0);
 
-    /** 只统计铁路判定（含无铁路）表的现有条目，不触发生成。 */
+    /** 只统计共享表，限容表由各自维度单独报告。 */
     public static int cachedEntries() {
         return RAIL_INFO.size();
     }
@@ -336,11 +338,22 @@ public class Railway {
         return r < .5f ? new RailChunkInfo(STATION_SURFACE, BI, cityLevel, rails, part) : new RailChunkInfo(STATION_UNDERGROUND, BI, railwayLevel, rails);
     }
 
+    /** 限容维度先排除网格外坐标，其余位置沿用原有站型、邻轨递归和预设过滤。 */
     public static RailChunkInfo getRailChunkType(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
-        RailChunkInfo cached = RAIL_INFO.get(coord);
+        RailwayCache cache = provider.getRailwayCache();
+        if (cache != null && !cache.isCandidate(coord)) {
+            return RailChunkInfo.NOTHING;
+        }
+        // 禁轨调用只携带坐标，必须优先于本维度已有的自然结果。普通共享表结果不能跨入限容表。
+        RailChunkInfo shared = RAIL_INFO.get(coord);
+        if (shared == BLOCKED) {
+            return RailChunkInfo.NOTHING;
+        }
+        RailChunkInfo cached = cache == null ? shared : cache.get(coord);
         if (cached != null) {
             return cached;
         }
+        // 站台和坡道可能请求邻格及高速，计算过程不持有铁路缓存锁。
         RailChunkInfo info = getRailChunkTypeInternal(coord, provider);
         if ((provider.getProfile().isSpace() || provider.getProfile().isSpheres()) && CitySphere.onCitySphereBorder(coord, provider)) {
             info = RailChunkInfo.NOTHING;
@@ -353,12 +366,21 @@ public class Railway {
                 info = RailChunkInfo.NOTHING;
             }
         }
+        if (cache != null) {
+            RailChunkInfo published = cache.publish(coord, info);
+            // 覆盖计算期间并发到达的显式禁轨请求。
+            return RAIL_INFO.get(coord) == BLOCKED ? RailChunkInfo.NOTHING : published;
+        }
         RailChunkInfo existing = RAIL_INFO.putIfAbsent(coord, info);
+        if (existing == BLOCKED) {
+            return RailChunkInfo.NOTHING;
+        }
         return existing == null ? info : existing;
     }
 
+    /** 显式禁轨持续到本次世界清理，不随自然铁路结果被淘汰。 */
     public static void removeRailChunkType(ChunkCoord coord) {
-        RAIL_INFO.put(coord, RailChunkInfo.NOTHING);
+        RAIL_INFO.put(coord, BLOCKED);
     }
 
     private static RailChunkInfo testAdjacentRailChunk(float r, RailChunkInfo adjacent, RailDirection direction, ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {

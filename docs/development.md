@@ -17,6 +17,13 @@ leave live chunk data and deferred work in place.
 
 Operators can run `/lostcities stats cache` twice in the same dimension to
 compare cache sizes and JVM heap usage. Shared rows include other dimensions.
+Since `afterfall.31`, the row `当前·铁路（上限 32768）` appears only when
+[`RailwayCache.create`](../src/main/java/mcjty/lostcities/worldgen/lost/RailwayCache.java)
+accepts the dimension's terrain, grid, station settings, road mode, highway
+mode and avoidance policy. Each eligible dimension owns its cache and clears
+it on shutdown. Keep recursive station lookups outside cache locks.
+`共享·铁路回退及禁轨` counts fallback results and explicit railway exclusions.
+Profiles with `BLOCK_RAILWAY` retain the shared table for all railway queries.
 See the [performance notes](afterfall_performance_plan.md) for scope, sampling
 and the same-seed comparison.
 

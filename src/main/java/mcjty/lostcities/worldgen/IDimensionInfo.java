@@ -5,6 +5,7 @@ import mcjty.lostcities.config.HighwayGenerationMode;
 import mcjty.lostcities.config.StreetGenerationMode;
 import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.worldgen.highway.HighwayPlanningService;
+import mcjty.lostcities.worldgen.lost.RailwayCache;
 import mcjty.lostcities.worldgen.lost.cityassets.WorldStyle;
 import mcjty.lostcities.worldgen.highway.IntercityHighwayPlanner;
 import mcjty.lostcities.worldgen.street.HierarchicalStreetPlanner;
@@ -42,6 +43,12 @@ public interface IDimensionInfo {
     HighwayPlanningService getHighwayPlanningService();
 
     HierarchicalStreetPlanner getStreetPlanner();
+
+    /** 仅实际启用铁路限容的维度提供实例，预览和外部实现默认沿用共享表。 */
+    @Nullable
+    default RailwayCache getRailwayCache() {
+        return null;
+    }
 
     Random getRandom();
 

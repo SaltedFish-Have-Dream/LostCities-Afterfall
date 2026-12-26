@@ -9,7 +9,7 @@ import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import mcjty.lostcities.worldgen.lost.cityassets.WorldStyle;
 import mcjty.lostcities.worldgen.street.HierarchicalStreetPlanner;
 import mcjty.lostcities.worldgen.street.StreetPlannerSettings;
-import mcjty.lostcities.worldgen.lost.BuildingInfo;
+import mcjty.lostcities.worldgen.lost.RailwayCache;
 import mcjty.lostcities.worldgen.district.DistrictPlanner;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -45,6 +45,7 @@ public class DefaultDimensionInfo implements IDimensionInfo {
     private final HighwayGenerationMode highwayGenerationMode;
     private final IntercityHighwayPlanner highwayPlanner;
     private final HighwayPlanningService highwayPlanningService;
+    private final RailwayCache railwayCache;
 
     private final ThreadLocal<Random> random;
 
@@ -58,7 +59,7 @@ public class DefaultDimensionInfo implements IDimensionInfo {
         return districts;
     }
 
-    /** 初始化当前维度的规划器，路网只需读取一次世界风格中的建筑网格尺寸。 */
+    /** 初始化当前维度的规划器，按存档中的实际路网和高速模式选择铁路缓存。 */
     public DefaultDimensionInfo(WorldGenLevel world, LostCityProfile profile, LostCityProfile profileOutside) {
         // 区域包含邻域区块列表，维度实例只保留对应的服务端世界。
         this.world = world.getLevel();
@@ -92,6 +93,14 @@ public class DefaultDimensionInfo implements IDimensionInfo {
             highwayPlanningService = null;
         }
         biomeRegistry = world.registryAccess().registryOrThrow(Registries.BIOME);
+        railwayCache = RailwayCache.create(this);
+    }
+
+    /** 在同一维度内共享铁路结果，切换世界后不会复用。 */
+    @Nullable
+    @Override
+    public RailwayCache getRailwayCache() {
+        return railwayCache;
     }
 
     private float applyHighwayCityConstraints(int chunkX, int chunkZ, float potential) {
@@ -223,10 +232,14 @@ public class DefaultDimensionInfo implements IDimensionInfo {
         return type;
     }
 
+    /** 在生成回调退出后关闭高速服务并释放本维度的铁路表。 */
     @Override
     public void shutdown() {
         if (highwayPlanningService != null) {
             highwayPlanningService.close();
+        }
+        if (railwayCache != null) {
+            railwayCache.clear();
         }
     }
 }

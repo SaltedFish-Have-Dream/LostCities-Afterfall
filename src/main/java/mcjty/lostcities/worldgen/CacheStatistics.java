@@ -9,6 +9,7 @@ import mcjty.lostcities.worldgen.lost.CitySphere;
 import mcjty.lostcities.worldgen.lost.Highway;
 import mcjty.lostcities.worldgen.lost.MultiChunk;
 import mcjty.lostcities.worldgen.lost.Railway;
+import mcjty.lostcities.worldgen.lost.RailwayCache;
 import mcjty.lostcities.worldgen.lost.StructureAvoidance;
 import mcjty.lostcities.worldgen.plan.ChunkPlanner;
 
@@ -40,12 +41,16 @@ public final class CacheStatistics {
         if (info.getHighwayGenerationMode() == HighwayGenerationMode.INTERCITY_NETWORK_V1) {
             rows.add(row("当前·高速任务", info.getHighwayPlanningService().cachedFutureCount(), null));
         }
+        RailwayCache railways = info.getRailwayCache();
+        if (railways != null) {
+            rows.add(row("当前·铁路（上限 " + RailwayCache.MAX_ENTRIES + "）", railways.size(), null));
+        }
         rows.add(row("共享·区块计划", ChunkPlanner.planSnapshot()));
         rows.add(row("共享·城市等级", ChunkPlanner.levelSnapshot()));
         rows.add(row("共享·群系", BiomeInfo.cacheSnapshot()));
         rows.add(row("共享·城市风格", City.cacheSnapshot()));
         rows.add(row("共享·组合楼", MultiChunk.cacheSnapshot()));
-        rows.add(row("共享·铁路", Railway.cachedEntries(), null));
+        rows.add(row("共享·铁路回退及禁轨", Railway.cachedEntries(), null));
         rows.add(row("共享·散布", Scattered.cachedEntries(), null));
         rows.add(row("共享·结构避让", StructureAvoidance.cachedEntries(), null));
         rows.add(row("共享·球体", CitySphere.cachedEntries(), null));

@@ -1,3 +1,7 @@
+1.20-7.5.13-afterfall.31:
+- Long exploration in eligible AfterFall city dimensions now keeps at most 32,768 railway results per dimension and skips locations outside the rail grid.
+- /lostcities stats cache reports the current dimension's bounded railway cache separately from the shared fallback cache.
+
 1.20-7.5.13-afterfall.30:
 - Release generation regions after use and close dimension planning services when a world stops. A guest leaving a LAN world no longer resets the host's generation state.
 - Operators can use /lostcities stats cache to inspect cache growth, cleanup times and JVM heap usage.
