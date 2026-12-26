@@ -12,9 +12,17 @@ Since V1.1, `BuildingRotation` supplies the common transform for single-building
 Use the native result if it changed. Keep fallback rotation limited to standard spatial properties.
 Treat palette NBT as shared. Copy it before setting the block entity type and world position.
 Rotation applies to placement coordinates and block states. Leave custom NBT fields unchanged
-in generation, preview and export. Preserve the original edit snapshot mode when reading older chunks.
+in generation, preview and export. Revert uses captured block states and
+entity data. The native-only rotation mode and template reconstruction for
+older snapshots were removed in `afterfall.25`.
 
 ## Multi-building rotation
+
+Keep the template and source style together through the stable descending
+width-plus-depth sort. Empty selections consume their original draw without
+a retry. This applies to all profiles. The predefined occupancy index expands
+each template's real dimensions and supplies both city qualification and
+building checks. All predefined street checks use the same index.
 
 In [V1.2.0](afterfall_building_placement.md), a multi-building can opt into `allowRotation`.
 `MultiChunk` draws a starting turn from a separate seeded sequence. Rectangles alternate footprints

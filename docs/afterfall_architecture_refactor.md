@@ -1,6 +1,6 @@
 # AfterFall V5.2 前的世界生成架构重构规划
 
-**状态**　`afterfall.24` 单独完成 R5 历史路网清理和离线核对，实景验收待做。其余阶段仍是备选方案。原规划依据提交 `66c25062`、`1.20-7.5.13-afterfall.23`、Minecraft 1.20.1、Java 17、Gradle 7.6.4。本地开发类路径为 Forge 47.1.3。生成基线为 [V5.1.1](afterfall_city_planning_v5.md)、[V4.5 路网](afterfall_roads_v4.md)、园区 V2.1 和[建筑放置 V1.2.1](afterfall_building_placement.md)。
+**状态**　`afterfall.24` 单独完成 R5 历史路网清理和离线核对，实景验收待做。`afterfall.25` 完成路网以外的局部整理，详见第 5.3 节。其余架构阶段仍是备选方案。原规划依据提交 `66c25062`、`1.20-7.5.13-afterfall.23`、Minecraft 1.20.1、Java 17、Gradle 7.6.4。本地开发类路径为 Forge 47.1.3。生成基线为 [V5.1.1](afterfall_city_planning_v5.md)、[V4.5 路网](afterfall_roads_v4.md)、园区 V2.1 和[建筑放置 V1.2.1](afterfall_building_placement.md)。
 
 ## 1. 建议与范围
 
@@ -25,7 +25,7 @@
 
 ### 2.1 城市查询会经过同一批类多次
 
-当前一次分区请求可以从 [DistrictPlanner.rawZone](../src/main/java/mcjty/lostcities/worldgen/district/DistrictPlanner.java#L201) 进入 [BuildingInfo.isCityRaw](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L554)，再经 [City.getCityFactor](../src/main/java/mcjty/lostcities/worldgen/lost/City.java#L379) 回到分区器。启用园区时，[SpecialPlanner.resolve](../src/main/java/mcjty/lostcities/worldgen/district/SpecialPlanner.java#L250) 先读普通城市因子，后者又读取分区器的几何样本。
+当前一次分区请求可以从 [DistrictPlanner.rawZone](../src/main/java/mcjty/lostcities/worldgen/district/DistrictPlanner.java#L194) 进入 [BuildingInfo.isCityRaw](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L554)，再经 [City.getCityFactor](../src/main/java/mcjty/lostcities/worldgen/lost/City.java#L351) 回到分区器。启用园区时，[SpecialPlanner.resolve](../src/main/java/mcjty/lostcities/worldgen/district/SpecialPlanner.java#L227) 先读普通城市因子，后者又读取分区器的几何样本。
 
 这条路径目前能结束，因为几何样本只向中心枚举和原始统计取数。若未来用最终分区或道路连通性计算扩张成本，就可能重新进入尚未完成的区块规划。风险来自调用方向，现有源码不足以证明已发生死锁。
 
@@ -34,20 +34,20 @@
 | 数据 | 当前语义 | 拆分时的约束 |
 | --- | --- | --- |
 | 单中心贡献与未截断总和 | [LocalCityCenters.collect](../src/main/java/mcjty/lostcities/worldgen/district/LocalCityCenters.java#L155) 按稳定顺序累加正贡献，分区规则还读取主导中心、距离、半径、中心数 | 保留 `float` 累加顺序、等权裁决和边界比较，不能先将总和限制到 1 |
-| 普通城市因子 | [City.ordinaryFactor](../src/main/java/mcjty/lostcities/worldgen/lost/City.java#L385) 处理预设建筑、预设街道、特殊模式和高度、群系、出生距离修正，正常路径截断到 0～1 | 园区先用它避让普通城市。不得读取已经合入园区的因子 |
-| 含园区的建城因子 | [DistrictPlanner.factor](../src/main/java/mcjty/lostcities/worldgen/district/DistrictPlanner.java#L146) 与特殊园区结果共同决定，建城判定和楼层计算都会读取 | 保留严格大于 `CITY_THRESHOLD` 的资格判断。原始建城资格、最终分区和实际有楼是三件事 |
+| 普通城市因子 | [City.ordinaryFactor](../src/main/java/mcjty/lostcities/worldgen/lost/City.java#L357) 处理预设建筑、预设街道、特殊模式和高度、群系、出生距离修正，正常路径截断到 0～1 | 园区先用它避让普通城市。不得读取已经合入园区的因子 |
+| 含园区的建城因子 | [DistrictPlanner.factor](../src/main/java/mcjty/lostcities/worldgen/district/DistrictPlanner.java#L139) 与特殊园区结果共同决定，建城判定和楼层计算都会读取 | 保留严格大于 `CITY_THRESHOLD` 的资格判断。原始建城资格、最终分区和实际有楼是三件事 |
 
 ### 2.2 建筑选址和方块生成承担了不同层次的工作
 
 [BuildingInfo](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java) 约 2,446 行，同时提供城市资格、道路预览、单体抽签、楼层、桥梁、走廊和邻居信息。[LostCityTerrainFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java) 约 2,471 行，同时管理基础高度采样、地形修整、方块写入、事件和后处理。优先从前者提取会被多个规划阶段调用的逻辑。后者先隔离高度读取和生成上下文，方块写入部分可独立安排。
 
-[ChunkPlanner](../src/main/java/mcjty/lostcities/worldgen/plan/ChunkPlanner.java) 与 [ChunkPlan](../src/main/java/mcjty/lostcities/worldgen/plan/ChunkPlan.java) 已经按需缓存高速、区块特征和建筑信息，城市等级另存。[ChunkStage](../src/main/java/mcjty/lostcities/worldgen/plan/ChunkStage.java) 目前没有调用方。建议直接利用已有入口和阶段锁，以方法可见性和只读输入限制依赖，最后清理空置枚举。不要再造一套全局调度器。
+[ChunkPlanner](../src/main/java/mcjty/lostcities/worldgen/plan/ChunkPlanner.java) 与 [ChunkPlan](../src/main/java/mcjty/lostcities/worldgen/plan/ChunkPlan.java) 已经按需缓存高速、区块特征和建筑信息，城市等级另存。`afterfall.25` 删除了没有调用方的 `ChunkStage` 枚举。后续沿用已有入口和阶段锁，以方法可见性和只读输入限制依赖。
 
 ### 2.3 生命周期分散，清空和淘汰的语义不同
 
 [DefaultDimensionInfo](../src/main/java/mcjty/lostcities/worldgen/DefaultDimensionInfo.java#L62) 已拥有分区、路网、高速规划器。区块计划、风格、群系、铁路、部分建筑决策仍由各类静态持有。[ChunkCoord](../src/main/java/mcjty/lostcities/varia/ChunkCoord.java) 只含维度键和坐标。同名维度跨世界切换时，旧静态数据的隔离依靠清理时机。
 
-[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L217) 在服务端启动和停止时清理多项静态状态。[LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L217) 在另一条生命周期路径关闭维度服务和重置资源。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L273) 也调用了多项静态清理。这些入口需要分别核对，不能假定一次清理覆盖所有任务。现阶段只确认了所有权分散及部分表没有容量上限，尚无堆分析证据证明存在内存泄漏。
+[ForgeEventHandlers](../src/main/java/mcjty/lostcities/setup/ForgeEventHandlers.java#L204) 在服务端启动和停止时清理多项静态状态。[LostCityFeature](../src/main/java/mcjty/lostcities/worldgen/LostCityFeature.java#L217) 在另一条生命周期路径关闭维度服务和重置资源。[GUI 预览刷新](../src/main/java/mcjty/lostcities/gui/GuiLCConfig.java#L273) 也调用了多项静态清理。这些入口需要分别核对，不能假定一次清理覆盖所有任务。现阶段只确认了所有权分散及部分表没有容量上限，尚无堆分析证据证明存在内存泄漏。
 
 ## 3. 目标调用关系
 
@@ -96,7 +96,7 @@ flowchart TD
 | [StreetFrontage](../src/main/java/mcjty/lostcities/worldgen/lost/StreetFrontage.java) 与单体 | 道路预览、城市等级、已决定的相邻组合楼占地 | 相邻单体的最终建筑信息 |
 | 建筑实例、桥梁、走廊 | 本块特征、邻居低阶段信息、已有整栋根区块 | 子块向根请求时，根再次请求该子块的最终实例 |
 
-将 [RoadLand 和 resolveRoad](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L625) 移到 `worldgen/street/` 的查询入口。保留原始道路、选址前道路预览、占地后的有效道路三个明确用途。V4.5 中原始道路为 `NONE` 的地块仍可能产生支路。`BLOCK_ALL`、临街、调试和地图须继续看到修复结果。桥梁回退完成后才生成支路，不扩大土地采样预算，不补足支路比例。
+将 [RoadLand 和 resolveRoad](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L626) 移到 `worldgen/street/` 的查询入口。保留原始道路、选址前道路预览、占地后的有效道路三个明确用途。V4.5 中原始道路为 `NONE` 的地块仍可能产生支路。`BLOCK_ALL`、临街、调试和地图须继续看到修复结果。桥梁回退完成后才生成支路，不扩大土地采样预算，不补足支路比例。
 
 [MultiFrontage](../src/main/java/mcjty/lostcities/worldgen/lost/MultiFrontage.java#L32) 只能读取组合楼选址前可确定的受保护路面。单体临街则需排除被相邻组合楼占用的路面。将二者合并成一个无条件读取最终占地的函数会带来跨网格递归风险。
 
@@ -119,7 +119,7 @@ flowchart TD
 | [原始道路布局](../src/main/java/mcjty/lostcities/worldgen/street/HierarchicalStreetPlanner.java#L40) 4,096 槽、[内街快照](../src/main/java/mcjty/lostcities/worldgen/street/StreetAccess.java#L44) 1,024 槽 | 保留按完整坐标核对和原子发布。槽冲突只会引发重算 | 不改成全局锁或每区块一份道路图。跨街区和桥头复查 |
 | `ChunkPlanner`、`City` 风格、`BiomeInfo`、`MultiChunk` 等静态定时缓存 | 按维度迁移，先保持各自键、有效期与使用中保护。清除全局预览重置依赖 | 活跃计划不可被换掉。不要在同一批同时更改键、失效策略和随机数 |
 | [基础高度与在途采样](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L869) 已属于地形生成器 | 保留同一采样格并发请求合并和异常清理。将规划用原始高度与本次写入用的地形修整结果分开传递 | 某些模式仍会[写回高度](../src/main/java/mcjty/lostcities/worldgen/LostCityTerrainFeature.java#L698)。先保留现行模式行为，V5.2 只读取稳定原始高度 |
-| [铁路](../src/main/java/mcjty/lostcities/worldgen/lost/Railway.java#L334) 按区块静态缓存，含无铁路结果 | 优先迁移所有权。在确认无写回的路径上试验限容，先量化命中与保留量 | `BLOCK_RAILWAY` 会由 [建筑碰撞处理](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1166) 写回 `NOTHING`。直接淘汰可能让铁路重新出现 |
+| [铁路](../src/main/java/mcjty/lostcities/worldgen/lost/Railway.java#L334) 按区块静态缓存，含无铁路结果 | 优先迁移所有权。在确认无写回的路径上试验限容，先量化命中与保留量 | `BLOCK_RAILWAY` 会由 [建筑碰撞处理](../src/main/java/mcjty/lostcities/worldgen/lost/BuildingInfo.java#L1167) 写回 `NOTHING`。直接淘汰可能让铁路重新出现 |
 | [散落建筑](../src/main/java/mcjty/lostcities/worldgen/gen/Scattered.java#L38) 按维度、种子、区域保存计划，包含无效结果 | 先隔离到维度。记录正负命中、区域数和构造开销，确认只依赖稳定输入后再限容 | 计算会读楼栋和高度。部分区域重新抽签可造成跨区块建筑断裂 |
 | [结构避让](../src/main/java/mcjty/lostcities/worldgen/lost/StructureAvoidance.java#L71) 按整栋占地共享决定 | 维度内保留整栋一致决定，首轮不增加容量淘汰。单块未知结果继续走 `Staged` | 整栋检查会跳过当前区域中不可读的结构引用，和单块 `UNKNOWN` 处理不同。另一子块重算时可见范围可能不同 |
 | [城际高速](../src/main/java/mcjty/lostcities/worldgen/highway/HighwayPlanningService.java) 的在途任务、[规划器](../src/main/java/mcjty/lostcities/worldgen/highway/IntercityHighwayPlanner.java) 的有界结果、[枢纽存档](../src/main/java/mcjty/lostcities/worldgen/LostCityHighwayData.java) | 分开统计。保留任务合并、结果复用、维度签名和空枢纽的持久化 | 在途任务不能当作普通条目移除。持久化数据随探索增长应单独记录，不能用清缓存的方式删除 |
@@ -150,7 +150,7 @@ flowchart TD
 | `ADAPTIVE_GRID_V4_5` | 保留 AfterFall 当前主线、五区块净宽下限、短桥与支路修整、太空与球形例外 |
 | V3、V3.2、V4、V4.1、V4.2、V4.2.1、V4.3、V4.4、V4.4.1、V4.4.2 | 清理 10 个实验入口和仅服务这些入口的算法分支。被 V4.5 继承的行为继续保留 |
 
-[LostCityProfile](../src/main/java/mcjty/lostcities/config/LostCityProfile.java#L445) 直接使用枚举生成可选值。预设里的退役值会报出预设名、字段、实际值和三种可选模式。[StreetPlannerSettings](../src/main/java/mcjty/lostcities/worldgen/street/StreetPlannerSettings.java#L78) 统一生成 V1 和 V4.5 的有效参数。预览和新维度沿用现有选择路径，高速仍独立。[已存维度](../src/main/java/mcjty/lostcities/worldgen/LostCityWorldGenData.java#L53) 中无法识别的值沿用原有的报错和 `LEGACY` 回退，不迁移旧布局。
+[LostCityProfile](../src/main/java/mcjty/lostcities/config/LostCityProfile.java#L422) 直接使用枚举生成可选值。预设里的退役值会报出预设名、字段、实际值和三种可选模式。[StreetPlannerSettings](../src/main/java/mcjty/lostcities/worldgen/street/StreetPlannerSettings.java#L78) 统一生成 V1 和 V4.5 的有效参数。预览和新维度沿用现有选择路径，高速仍独立。[已存维度](../src/main/java/mcjty/lostcities/worldgen/LostCityWorldGenData.java#L53) 中无法识别的值沿用原有的报错和 `LEGACY` 回退，不迁移旧布局。
 
 `af_city` 配置净宽 4，经 V4.5 下限处理后为 5。次干道短桥最大长度为 5，组合楼道路冲突策略为 `BLOCK_ALL`。见[路网记录第 19 节](afterfall_roads_v4.md)的同种子离线对照。实景还需关注预览、重启、桥头以及组合楼允许覆盖次要道路时的表现。
 
@@ -167,6 +167,26 @@ flowchart TD
 主模组含这些实现类。先核查外部消费者是否仅依赖 API Jar，再决定通过独立只读接口和适配层提供哪些能力。简单复制三个类还可能带出下一层依赖。保留现有公开签名时应核对其传递依赖，涉及签名变更时单列 API 版本和调用方调整。使用只含 API 包及声明的 Forge/Minecraft 依赖的外部编译环境核验。现有 `ZoneAPI` 的服务端查询也要在完整模组下复核。
 
 [构建脚本](../build.gradle#L10) 存在动态插件版本和本地或远端 Gradle 脚本选择。基线先记录实际解析版本、脚本来源、完整 Jar 哈希、资源版本和实例覆盖。固定版本与脚本来源可独立提交，不与生成重构捆绑升级 Forge 或 Gradle。
+
+### 5.3 afterfall.25 局部清理与同种子对照
+
+此次合并清理了闲置实现、配置与注册、园区算法、组合楼与编辑快照四部分。普通分区只保留四圈，园区只使用 [V2.1 共享网格](afterfall_custom_zones_v2.md)。预设建筑按实际占地强制建城，组合楼模板与来源风格一起排序。当前编辑快照直接保存方块和方块实体，回退时不再查询历史模板。旧旋转快照没有迁移。
+
+移除未使用的玩家出生标记和预设消息通道。出生、重生和跨维度传送事件仍由 `ForgeEventHandlers` 处理。客户端与服务端需使用配套版本。退役的八项设置见[预设选项](profile_options.md#retired-profile-fields)。对比两个发行包，城际高速相关 38 个类、城内路网 31 个类及公开 API 包 27 个类的字节码逐个一致。
+
+**离线对照范围**　使用 `afterfall.24` 和 `afterfall.25`，种子 `-8354296758644124699`，维度 `afterfall:city`。区块窗口 X 为 −98～151、Z 为 −429～73。普通城市复用 [V5.1.1 离线方法](afterfall_city_planning_v5.md)。园区及组合楼通过内存中提取的两版规划代码和固定输入比较，未启动完整 Forge 世界。
+
+| 检查 | 两版结果 |
+| --- | --- |
+| 中心与内城区 | 307 个候选中均移动 80 个，最终位置、半径及窗口内 125,750 个区块的地形标记、内圈与碎片结果一致 |
+| 园区网格 | 在上述窗口内，以 3,176 个模拟可用城外区块为输入，窗口外禁用。工业园 636 格、军事区 658 格。另用全陆地覆盖边界争用，分别为 13,080 格和 4,732 格。类型、中心、基础半径和八向轮廓结果一致，逆序复核通过 |
+| 组合楼抽取 | 1,326 个 10×10 区块网格，按等权混合核心、高密度、住宅、郊区四种实例测试风格，包括空池。两版 2,963 个有效候选的顺序、模板、来源风格、初转和首次试放坐标一致 |
+| 非分区配对修正 | 同一批网格只混合三个非空测试池，3,916 个候选的来源风格错配由 1,599 次降至 0。该人为场景用于检验分支，不能据此推算实际世界错配率 |
+| 预设组合楼修正 | 1×1 以外，宽深 1～4 的 15 种矩形，每种检查周围 6×6 区块。漏判由 51 格降至 0，越界误判由 12 格降至 0 |
+| 配置与编辑 | 两个发行包读取 18 份实例预设，除退役字段外导出内容一致。正式资源和实例中的共享园区配置均能解析。56 组现行编辑快照的 NBT 保存、读取和再保存结果一致 |
+| 路网回归 | 沿用[路网记录第 19 节](afterfall_roads_v4.md)的七组输入，每版共 386,500 个样本，结果摘要一致 |
+
+组合楼比较停在首次试放，未模拟完整地形避让、重试、临街校验、建筑方块和家具放置。人工复核时用 `af_city` 新世界对照分区图、园区边缘和临街建筑。另在编辑世界检查旋转建筑和方块实体的修改、预览与回退，联机验证首次加入、重生和重连。性能影响为静态评估，未测量游戏帧率及 MSPT。
 
 ## 6. 分批实施与工期
 

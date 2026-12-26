@@ -5,8 +5,6 @@ import mcjty.lostcities.api.LostChunkCharacteristics;
 import mcjty.lostcities.commands.ModCommands;
 import mcjty.lostcities.config.LostCityProfile;
 import mcjty.lostcities.editor.ChunkPartData;
-import mcjty.lostcities.playerdata.PlayerProperties;
-import mcjty.lostcities.playerdata.PropertiesDispatcher;
 import mcjty.lostcities.varia.ChunkCoord;
 import mcjty.lostcities.varia.ComponentFactory;
 import mcjty.lostcities.varia.CustomTeleporter;
@@ -28,7 +26,6 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -40,7 +37,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.storage.ServerLevelData;
-import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -70,15 +66,6 @@ public class ForgeEventHandlers {
     @SubscribeEvent
     public void commandRegister(RegisterCommandsEvent event) {
         ModCommands.register(event.getDispatcher(), event.getBuildContext());
-    }
-
-    @SubscribeEvent
-    public void onEntityConstructing(AttachCapabilitiesEvent<Entity> event){
-        if (event.getObject() instanceof Player) {
-            if (!event.getObject().getCapability(PlayerProperties.PLAYER_SPAWN_SET).isPresent()) {
-                event.addCapability(new ResourceLocation(LostCities.MODID, "spawnset"), new PropertiesDispatcher());
-            }
-        }
     }
 
     @SubscribeEvent
@@ -591,66 +578,6 @@ public class ForgeEventHandlers {
         return true;
     }
 
-    private BlockPos findValidTeleportLocation(Level world, BlockPos start) {
-        int chunkX = start.getX()>>4;
-        int chunkZ = start.getZ()>>4;
-        int y = start.getY();
-        BlockPos pos = findValidTeleportLocation(world, chunkX, chunkZ, y);
-        if (pos != null) {
-            return pos;
-        }
-        for (int r = 1 ; r < 50 ; r++) {
-            for (int i = -r ; i < r ; i++) {
-                pos = findValidTeleportLocation(world, chunkX + i, chunkZ - r, y);
-                if (pos != null) {
-                    return pos;
-                }
-                pos = findValidTeleportLocation(world, chunkX + r, chunkZ + i, y);
-                if (pos != null) {
-                    return pos;
-                }
-                pos = findValidTeleportLocation(world, chunkX + r - i, chunkZ + r, y);
-                if (pos != null) {
-                    return pos;
-                }
-                pos = findValidTeleportLocation(world, chunkX - r, chunkZ + r - i, y);
-                if (pos != null) {
-                    return pos;
-                }
-            }
-        }
-        return null;
-    }
-
-    private BlockPos findValidTeleportLocation(Level world, int chunkX, int chunkZ, int y) {
-        BlockPos bestSpot = null;
-        for (int dy = 0 ; dy < 255 ; dy++) {
-            for (int x = 0 ; x < 16 ; x++) {
-                for (int z = 0 ; z < 16 ; z++) {
-                    if ((y + dy) < 250) {
-                        BlockPos p = new BlockPos((chunkX << 4) + x, y + dy, (chunkZ << 4) + z);
-                        if (isValidSpawnBed(world, p)) {
-                            return p.above();
-                        }
-                        if (bestSpot == null && isValidStandingPosition(world, p)) {
-                            bestSpot = p.above();
-                        }
-                    }
-                    if ((y - dy) > 1) {
-                        BlockPos p = new BlockPos((chunkX << 4) + x, y - dy, (chunkZ << 4) + z);
-                        if (isValidSpawnBed(world, p)) {
-                            return p.above();
-                        }
-                        if (bestSpot == null && isValidStandingPosition(world, p)) {
-                            bestSpot = p.above();
-                        }
-                    }
-                }
-            }
-        }
-        return bestSpot;
-    }
-
     @SubscribeEvent
     public void onPlayerSleepInBedEvent(PlayerSleepInBedEvent event) {
 //        if (LostCityConfiguration.DIMENSION_ID == null) {
@@ -689,7 +616,6 @@ public class ForgeEventHandlers {
         while (top.getY() > 1 && destWorld.getBlockState(location).isAir()) {
             location = location.below();
         }
-//        BlockPos location = findValidTeleportLocation(destWorld, top);
         if (destWorld.isEmptyBlock(location.below())) {
             // No place to teleport
             destWorld.setBlockAndUpdate(bedLocation, Blocks.COBBLESTONE.defaultBlockState());

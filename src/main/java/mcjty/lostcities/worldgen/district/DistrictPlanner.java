@@ -41,7 +41,6 @@ public final class DistrictPlanner {
     private final ResourceLocation id;
     private final Map<String, TagKey<Biome>> climates = new TreeMap<>();
     private final Map<String, Map<Zone, ResourceLocation>> mappings = new HashMap<>();
-    private final Set<ResourceLocation> industrialStyles = new HashSet<>();
     private final AtomicBoolean warned = new AtomicBoolean();
     private final Cache<ChunkCoord, Sample> geometry = CacheBuilder.newBuilder().maximumSize(16384).build();
 
@@ -80,12 +79,9 @@ public final class DistrictPlanner {
         if (config.relocateCenters().orElse(metro) && centers == null) {
             LostCities.LOGGER.warn("Keeping original city centers for {} because the terrain or radius is unsupported", id);
         }
-        // 迁移中的资源允许共存，旧扇区不会叠加到独立工业园上。
-        if (config.specialZones().isPresent() && config.industrial().isPresent()) {
-            LostCities.LOGGER.info("District profile {} uses specialZones, ignoring V1 industrial sectors", id);
-        }
-        var ids = config.specialZones().orElse(List.of());
-        special = ids.isEmpty() ? null : new SpecialPlanner(owner, ids, config.specialZoneSettings());
+        // 普通城区与独立园区分开判定。空列表无需创建园区规划器。
+        special = config.specialZones().isEmpty() ? null : new SpecialPlanner(owner, config.specialZones(),
+                config.specialZoneSettings().orElseThrow());
         for (var entry : config.districtTraits().entrySet()) {
             traits.put(entry.getKey(), Set.copyOf(entry.getValue()));
         }
@@ -109,9 +105,6 @@ public final class DistrictPlanner {
                 styles.put(zone, style);
                 // 收集全部气候变体，组合楼选址可以跳过与郊区无关的风格。
                 if (zone == Zone.SUBURB) suburbStyles.add(style);
-                if (zone == Zone.INDUSTRIAL && config.specialZones().isEmpty()) {
-                    industrialStyles.add(style);
-                }
             }
             mappings.put(name, styles);
         }
@@ -293,8 +286,8 @@ public final class DistrictPlanner {
         return selected == null ? null : AssetRegistries.CITYSTYLES.get(owner.getWorld(), selected);
     }
 
-    /** 区分普通郊区和降级的孤立地块。风格缓存可能比片区缓存保留得更久。 */
-    private boolean isolatedFragment(ChunkCoord coord, CityStyle actual) {
+    /** 组合楼逐格避开降级的孤立片区，普通郊区仍允许组合楼。 */
+    public boolean isolatedFragment(ChunkCoord coord, CityStyle actual) {
         if (!suburbanFragments || !suburbStyles.contains(actual.getId())) return false;
         Decision decision = reductions.getIfPresent(coord);
         if (decision != null) return decision == Decision.SUBURB;
@@ -308,15 +301,5 @@ public final class DistrictPlanner {
         if (!isolatedFragment(coord, actual)) return actual;
         CityStyle residential = styleFor(coord, Zone.RESIDENTIAL);
         return residential == null ? actual : residential;
-    }
-
-    /** 整栋占地逐格避开孤立地块，即使跨区风格覆盖率达标也不可侵入。 */
-    public boolean conflicts(CityStyle source, ChunkCoord coord, CityStyle actual) {
-        if (isolatedFragment(coord, actual)) return true;
-        if (!industrialStyles.contains(source.getId())) {
-            return false;
-        }
-        Zone zone = reductions == null ? sample(coord).zone() : zone(coord);
-        return zone != null && zone.protectedArea();
     }
 }

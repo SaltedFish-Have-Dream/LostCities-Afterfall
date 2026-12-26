@@ -41,9 +41,7 @@ public final class ChunkPartData {
 
     public enum Mode {
         PART, HARD_AIR_PART, BRIDGE, SUPPORT, SCATTERED_SUPPORT, WATER_LEVEL_PART,
-        // 单栋使用硬空气并按原版方块状态旋转，旧存档的部件继续沿用原模式。
-        ROTATED_BUILDING,
-        // V1.1 保存家具方块状态的补转规则，已有 V1.0 快照仍按原方式解读。
+        // 旋转建筑统一使用与世界生成相同的家具朝向规则。
         FURNISHED_BUILDING
     }
 
@@ -52,7 +50,7 @@ public final class ChunkPartData {
 
         /** 生成与预览时需要把结构空位清成空气的模式。 */
         boolean usesHardAir() {
-            return mode == Mode.HARD_AIR_PART || mode == Mode.ROTATED_BUILDING || mode == Mode.FURNISHED_BUILDING;
+            return mode == Mode.HARD_AIR_PART || mode == Mode.FURNISHED_BUILDING;
         }
 
         public boolean rotatesBlocks() {
@@ -83,8 +81,7 @@ public final class ChunkPartData {
     record Material(BlockState state, @Nullable CompoundTag blockEntity) {
     }
 
-    record Cell(Placement placement, int sourceIndex, int worldY, BlockState current, @Nullable CompoundTag blockEntity,
-                boolean compareTemplateData) {
+    record Cell(Placement placement, int sourceIndex, int worldY, BlockState current, @Nullable CompoundTag blockEntity) {
     }
 
     @FunctionalInterface
@@ -93,17 +90,13 @@ public final class ChunkPartData {
         Material material(Placement placement, int sourceIndex, BlockPos pos, Material original, Material previous);
     }
 
-    @FunctionalInterface
-    interface OriginalBlockEntity {
+    /** 基线和预览都用格子索引保存方块实体，空表表示没有实体。 */
+    private record Baseline(ListTag palette, int[] states, Int2ObjectMap<CompoundTag> blockEntities) {
 
-        @Nullable CompoundTag data(Placement placement, int sourceIndex, BlockState state);
-    }
-
-    private record Baseline(ListTag palette, int[] states, @Nullable Int2ObjectMap<CompoundTag> blockEntities) {
-
+        /** 没有方块实体的格子返回空。 */
         @Nullable
         private CompoundTag blockEntity(int index) {
-            return blockEntities == null ? null : blockEntities.get(index);
+            return blockEntities.get(index);
         }
     }
 
@@ -215,6 +208,7 @@ public final class ChunkPartData {
         baseline = new Baseline(palette, states, blockEntities);
     }
 
+    /** 相对于当前预览或初始快照，收集实际改变的方块和方块实体。 */
     List<Cell> findChanges(LevelChunk chunk, HolderGetter<Block> blocks) {
         List<BlockState> palette = decodePalette(baseline, blocks);
         Int2ObjectMap<Material> applied = appliedPreview(blocks);
@@ -228,16 +222,14 @@ public final class ChunkPartData {
             Baseline snapshot = previewed == null ? baseline : preview;
             BlockState expected = previewed == null ? palette.get(baseline.states()[i]) : previewed.state();
             CompoundTag entity = BlockEntityTemplate.capture(chunk, pos, current);
-            boolean stateChanged = !sameState(current, expected);
-            // Older edit worlds have block states only. Compare their existing entities with the authored entry on export.
-            boolean compareTemplateData = !stateChanged && current.hasBlockEntity() && snapshot.blockEntities() == null;
-            if (stateChanged || compareTemplateData || !Objects.equals(entity, snapshot.blockEntity(i))) {
-                changes.add(new Cell(placements.get(cells[offset + 1]), cells[offset + 2], pos.getY(), current, entity, compareTemplateData));
+            if (!sameState(current, expected) || !Objects.equals(entity, snapshot.blockEntity(i))) {
+                changes.add(new Cell(placements.get(cells[offset + 1]), cells[offset + 2], pos.getY(), current, entity));
             }
         }
         return changes;
     }
 
+    /** 只查询模板格的位置，不捕获方块实体。 */
     Cell cellAt(LevelChunk chunk, BlockPos pos) {
         if (chunk.isOutsideBuildHeight(pos)) {
             return null;
@@ -249,7 +241,7 @@ public final class ChunkPartData {
             int middle = (low + high) >>> 1;
             int offset = middle * 3;
             if (cells[offset] == packed) {
-                return new Cell(placements.get(cells[offset + 1]), cells[offset + 2], pos.getY(), chunk.getBlockState(pos), null, false);
+                return new Cell(placements.get(cells[offset + 1]), cells[offset + 2], pos.getY(), chunk.getBlockState(pos), null);
             }
             if (cells[offset] < packed) {
                 low = middle + 1;
@@ -264,7 +256,8 @@ public final class ChunkPartData {
         return preview != null;
     }
 
-    int repaint(LevelChunk chunk, OriginalBlockEntity legacyOriginal, @Nullable Preview renderer) {
+    /** 按快照刷新预览。渲染器为空时恢复初始状态和实体数据。 */
+    int repaint(LevelChunk chunk, @Nullable Preview renderer) {
         boolean revert = renderer == null;
         ServerLevel level = (ServerLevel) chunk.getLevel();
         HolderGetter<Block> blocks = level.holderLookup(Registries.BLOCK);
@@ -279,9 +272,8 @@ public final class ChunkPartData {
             BlockState originalState = palette.get(baseline.states()[i]);
             Placement placement = placements.get(cells[offset + 1]);
             int source = cells[offset + 2];
-            boolean legacyEntity = baseline.blockEntities() == null && originalState.hasBlockEntity();
-            CompoundTag originalData = legacyEntity ? legacyOriginal.data(placement, source, originalState) : baseline.blockEntity(i);
-            Material original = new Material(originalState, originalData);
+            // 基线保存放置时的数据，不再回读可能已经修改的资源包。
+            Material original = new Material(originalState, baseline.blockEntity(i));
             Material previous = applied.getOrDefault(i, original);
             Material desired = revert ? original : renderer.material(placement, source, pos, original, previous);
             if (!sameMaterial(original, desired)) {
@@ -289,9 +281,8 @@ public final class ChunkPartData {
             }
             if (revert || !sameMaterial(previous, desired)) {
                 BlockState current = chunk.getBlockState(pos);
-                boolean compareData = !legacyEntity || originalData != null || desired.blockEntity() != null;
-                if (!sameState(current, desired.state()) || compareData
-                        && !Objects.equals(BlockEntityTemplate.capture(chunk, pos, current), desired.blockEntity())) {
+                if (!sameState(current, desired.state())
+                        || !Objects.equals(BlockEntityTemplate.capture(chunk, pos, current), desired.blockEntity())) {
                     writes.put(i, desired);
                 }
             }
@@ -365,11 +356,8 @@ public final class ChunkPartData {
         return applied;
     }
 
-    @Nullable
+    /** 读取实体快照，缺少实体时使用空表。 */
     private static Int2ObjectMap<CompoundTag> loadBlockEntities(CompoundTag tag, String key) {
-        if (!tag.contains(key, Tag.TAG_LIST)) {
-            return null;
-        }
         Int2ObjectMap<CompoundTag> entities = new Int2ObjectOpenHashMap<>();
         for (Tag entry : tag.getList(key, Tag.TAG_COMPOUND)) {
             CompoundTag indexed = (CompoundTag) entry;
@@ -378,17 +366,16 @@ public final class ChunkPartData {
         return entities;
     }
 
-    private static void saveBlockEntities(CompoundTag tag, String key, @Nullable Int2ObjectMap<CompoundTag> entities) {
-        if (entities != null) {
-            ListTag list = new ListTag();
-            for (var entry : entities.int2ObjectEntrySet()) {
-                CompoundTag indexed = new CompoundTag();
-                indexed.putInt("cell", entry.getIntKey());
-                indexed.put("data", entry.getValue());
-                list.add(indexed);
-            }
-            tag.put(key, list);
+    /** 按跟踪格索引保存实体，保留空列表表示该快照没有实体。 */
+    private static void saveBlockEntities(CompoundTag tag, String key, Int2ObjectMap<CompoundTag> entities) {
+        ListTag list = new ListTag();
+        for (var entry : entities.int2ObjectEntrySet()) {
+            CompoundTag indexed = new CompoundTag();
+            indexed.putInt("cell", entry.getIntKey());
+            indexed.put("data", entry.getValue());
+            list.add(indexed);
         }
+        tag.put(key, list);
     }
 
     private static List<BlockState> decodePalette(Baseline snapshot, HolderGetter<Block> blocks) {

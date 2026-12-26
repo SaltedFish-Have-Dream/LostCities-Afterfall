@@ -15,16 +15,17 @@ import java.util.*;
 /** 每个维度独立的城外园区规划器，只依赖普通中心与基础地形。 */
 final class SpecialPlanner {
     private final IDimensionInfo owner;
-    private final List<Pool> pools = new ArrayList<>();
+    // 每个维度只使用一个权重池；没有有效候选或关闭生成时不执行选址。
+    private final Pool pool;
     private final Cache<Grid, Optional<Site>> grids = CacheBuilder.newBuilder().maximumSize(4096).build();
     private final Cache<ChunkCoord, Result> results = CacheBuilder.newBuilder().maximumSize(16384).build();
 
     /** 类型按资源 ID 排序；同一 ID 的不同中心属于不同园区。 */
     private record Type(ResourceLocation id, SpecialZone config, int rgb, Set<String> traits) {}
-    // 同一维度中池的身份固定，缓存键不需要遍历候选列表。
-    private record Grid(Pool pool, int x, int z) {}
+    // 规划器仅属于一个维度和网格，缓存键只需要网格坐标。
+    private record Grid(int x, int z) {}
 
-    /** 共享模式只建一个池。兼容模式按类型各建一个池，保持旧种子和抽取顺序。 */
+    /** 所有园区共享同一网格，按资源 ID 顺序划分权重区间。 */
     private static final class Pool {
         final long seed;
         final int spacing;
@@ -33,13 +34,13 @@ final class SpecialPlanner {
         final List<Type> types;
         final long[] cumulative;
 
-        /** 初始化时预计算权重前缀和与搜索上限，旧网格无需权重表。 */
-        Pool(long seed, int spacing, double chance, List<Type> sorted, boolean shared) {
+        /** 初始化时预计算权重前缀和与搜索上限。 */
+        Pool(long seed, int spacing, double chance, List<Type> sorted) {
             this.seed = seed;
             this.spacing = spacing;
             this.chance = chance;
             this.types = List.copyOf(sorted);
-            this.cumulative = shared ? new long[types.size()] : null;
+            this.cumulative = new long[types.size()];
             int radius = 0;
             // 正整数权重累加到 long，避免多个大权重相加时溢出 int。
             long sum = 0;
@@ -47,24 +48,21 @@ final class SpecialPlanner {
                 SpecialZone config = types.get(i).config;
                 // 只要有一种园区能够触及相邻网格，就不能提前跳过。
                 radius = Math.max(radius, config.maxRadius());
-                if (shared) {
-                    sum += config.weight().orElseThrow();
-                    cumulative[i] = sum;
-                }
+                sum += config.weight();
+                cumulative[i] = sum;
             }
             this.maxRadius = radius;
         }
 
-        /** 共享网格用坐标线性组合区分正负方向，旧网格保留原异或序列。 */
+        /** 保留共享网格的坐标种子计算，正负方向分别取样。 */
         long cellSeed(int x, int z) {
             long a = x * 341873128712L;
             long b = z * 132897987541L;
-            return cumulative == null ? seed ^ a ^ b : seed + a + b;
+            return seed + a + b;
         }
 
-        /** 每格只抽一次。旧网格直接返回唯一类型，不消耗额外随机数。 */
+        /** 每格只抽一次。即使只有一种候选也必须保留这次抽签，后续半径和坐标依赖该序列。 */
         Type draw(SplittableRandom random) {
-            if (cumulative == null) return types.get(0);
             // 用闭区间 [1, 总权重]，恰落在分界时属于左侧类型。
             long ticket = 1 + random.nextLong(cumulative[cumulative.length - 1]);
             // 未精确命中时，插入点就是第一个覆盖该票号的类型。
@@ -77,7 +75,7 @@ final class SpecialPlanner {
     record Result(float factor, DistrictPlanner.Area area) {}
 
     /** 在服务端维度创建时绑定数据包定义，不提前访问尚未初始化的地形生成器。 */
-    SpecialPlanner(IDimensionInfo owner, List<ResourceLocation> ids, Optional<DistrictProfile.ZoneSettings> settings) {
+    SpecialPlanner(IDimensionInfo owner, List<ResourceLocation> ids, DistrictProfile.ZoneSettings settings) {
         this.owner = owner;
         var access = owner.getWorld().registryAccess();
         var registry = access.registryOrThrow(CustomRegistries.SPECIAL_ZONES);
@@ -92,37 +90,19 @@ final class SpecialPlanner {
                 continue;
             }
             if (!cfg.enabled()) continue;
-            if (settings.isPresent() != cfg.weight().isPresent()) {
-                // 不允许将独立概率误作共享权重，混用时跳过不匹配的定义。
-                LostCities.LOGGER.warn("Skipping special zone {}: expected {}", id,
-                        settings.isPresent() ? "weight" : "legacy spacing and chance");
-                continue;
-            }
-            if (settings.isPresent() && cfg.maxRadius() > settings.get().spacing() * 8) {
-                // 限制扰动范围，保证只搜索周围八格就能找到所有命中。
+            // 限制扰动范围，保证只搜索周围八格就能找到所有命中。
+            if (cfg.maxRadius() > settings.spacing() * 8) {
                 LostCities.LOGGER.warn("Skipping special zone {}: maxRadius {} exceeds shared limit {}",
-                        id, cfg.maxRadius(), settings.get().spacing() * 8);
+                        id, cfg.maxRadius(), settings.spacing() * 8);
                 continue;
             }
-            if (cfg.chance().orElse(1.0) == 0) continue;
             int rgb = Integer.parseInt(cfg.color().substring(1), 16);
             if (!colors.add(rgb)) LostCities.LOGGER.warn("Duplicate special zone color {}", cfg.color());
-            Type type = new Type(id, cfg, rgb, Set.copyOf(cfg.traits()));
-            if (settings.isPresent()) {
-                shared.add(type);
-            } else {
-                // 旧资源继续以完整类型 ID 为盐，逐类独立选址。
-                pools.add(new Pool(saltedSeed(id.toString()), cfg.spacing().orElseThrow(),
-                        cfg.chance().orElseThrow(), List.of(type), false));
-            }
+            shared.add(new Type(id, cfg, rgb, Set.copyOf(cfg.traits())));
         }
-        if (!shared.isEmpty()) {
-            var grid = settings.orElseThrow();
-            // 全禁用时直接保留普通城市结果，不对空集合抽签。
-            if (grid.chance() > 0) {
-                pools.add(new Pool(saltedSeed("shared_zones_v21"), grid.spacing(), grid.chance(), shared, true));
-            }
-        }
+        // 保留既有盐值和随机调用顺序，未启用的园区不占权重。
+        pool = shared.isEmpty() || settings.chance() == 0 ? null
+                : new Pool(saltedSeed("shared_zones_v21"), settings.spacing(), settings.chance(), shared);
     }
 
     /** 混合世界种子与维度 ID，独立于普通城市的随机序列。 */
@@ -161,7 +141,6 @@ final class SpecialPlanner {
 
     /** 按网格依次确定概率、类型和半径，最多尝试十六个位置，失败后不换类型。 */
     private Optional<Site> select(Grid key) {
-        Pool pool = key.pool;
         // 所有随机状态都局限于当前网格，负坐标、查询顺序和缓存淘汰不影响结果。
         long seed = pool.cellSeed(key.x, key.z);
         var random = new SplittableRandom(seed);
@@ -215,31 +194,29 @@ final class SpecialPlanner {
         int x = pos.chunkX(), z = pos.chunkZ();
         double best = Double.POSITIVE_INFINITY;
         Site winner = null;
-        for (Pool pool : pools) {
-            int size = pool.spacing;
-            // 负坐标向下取整，防止原点两侧错误共用网格。
-            int gx = Math.floorDiv(x, size), gz = Math.floorDiv(z, size);
-            double limit = pool.maxRadius * 1.2 / 16.0;
-            for (int i = gx - 1; i <= gx + 1; i++) {
-                double dx = gap(x, i, size);
-                for (int j = gz - 1; j <= gz + 1; j++) {
-                    double dz = gap(z, j, size);
-                    if (dx * dx + dz * dz >= limit * limit) continue;
-                    Grid key = new Grid(pool, i, j);
-                    var hit = grids.getIfPresent(key);
-                    if (hit == null) {
-                        // 不在缓存锁中查询远端高度；并发重复计算得到同一结果，空网格同样缓存。
-                        hit = select(key);
-                        grids.put(key, hit);
-                    }
-                    if (hit.isEmpty()) continue;
-                    double value = score(hit.get(), x, z);
-                    // 同分时优先较小的资源 ID，相同类型保留先遍历的网格。
-                    if (value < best || (value == best && winner != null
-                            && hit.get().type.id.compareTo(winner.type.id) < 0)) {
-                        best = value;
-                        winner = hit.get();
-                    }
+        int size = pool.spacing;
+        // 负坐标向下取整，防止原点两侧错误共用网格。
+        int gx = Math.floorDiv(x, size), gz = Math.floorDiv(z, size);
+        double limit = pool.maxRadius * 1.2 / 16.0;
+        for (int i = gx - 1; i <= gx + 1; i++) {
+            double dx = gap(x, i, size);
+            for (int j = gz - 1; j <= gz + 1; j++) {
+                double dz = gap(z, j, size);
+                if (dx * dx + dz * dz >= limit * limit) continue;
+                Grid key = new Grid(i, j);
+                var hit = grids.getIfPresent(key);
+                if (hit == null) {
+                    // 不在缓存锁中查询远端高度；并发重复计算得到同一结果，空网格同样缓存。
+                    hit = select(key);
+                    grids.put(key, hit);
+                }
+                if (hit.isEmpty()) continue;
+                double value = score(hit.get(), x, z);
+                // 同分时优先较小的资源 ID，相同类型保留先遍历的网格。
+                if (value < best || (value == best && winner != null
+                        && hit.get().type.id.compareTo(winner.type.id) < 0)) {
+                    best = value;
+                    winner = hit.get();
                 }
             }
         }
@@ -253,7 +230,7 @@ final class SpecialPlanner {
         var profile = owner.getProfile();
         float base = City.ordinaryFactor(pos, owner, profile);
         Result result = new Result(base, null);
-        if (!pools.isEmpty() && base <= profile.CITY_THRESHOLD) {
+        if (pool != null && base <= profile.CITY_THRESHOLD) {
             // 先确认查询点是可建设荒野，再定位候选。
             float factor = potential(pos);
             if (factor > profile.CITY_THRESHOLD) {

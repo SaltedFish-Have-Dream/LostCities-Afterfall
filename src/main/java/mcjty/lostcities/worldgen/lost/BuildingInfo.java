@@ -571,6 +571,7 @@ public class BuildingInfo implements ILostChunkInfo {
         return getChunkCharacteristics(coord, provider).isCity;
     }
 
+    /** 综合预设占地、组合楼位置与交通限制，判断本区块能否放置建筑。 */
     private static boolean checkBuildingPossibility(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile,
                                                      MultiPos section, int cityLevel, PlannedRoadType plannedRoadType, Random rand) {
         boolean b;
@@ -580,7 +581,7 @@ public class BuildingInfo implements ILostChunkInfo {
         if (predefinedBuilding != null) {
             return true;    // We don't need other tests
         }
-        PredefinedStreet predefinedStreet = City.getPredefinedStreet(provider.getWorld(), coord);
+        PredefinedStreet predefinedStreet = City.getPredefinedStreet(provider, coord);
         if (predefinedStreet != null) {
             return false;   // No building here
         }

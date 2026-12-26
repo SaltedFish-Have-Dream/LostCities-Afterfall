@@ -83,6 +83,7 @@ public final class CommandUpdate {
         }
     }
 
+    /** 归档修改并从编辑快照还原所在区块。 */
     private static int revert(CommandContext<CommandSourceStack> context) {
         CommandSourceStack source = context.getSource();
         EditChunk edit = getEditChunk(source);
@@ -90,7 +91,7 @@ public final class CommandUpdate {
             return 0;
         }
         try {
-            PartPreview.RevertResult result = PartPreview.revert(edit.chunk(), edit.data(), edit.dimension());
+            PartPreview.RevertResult result = PartPreview.revert(edit.chunk(), edit.data());
             source.sendSuccess(() -> ComponentFactory.literal("Restored " + result.blocks() + " block(s) in this chunk."), false);
             if (result.files() > 0) {
                 source.sendSuccess(() -> ComponentFactory.literal("Archived " + result.files() + " part file(s) in " + result.archive()

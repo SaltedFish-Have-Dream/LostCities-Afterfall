@@ -24,8 +24,6 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 
-// @todo handle predefined cities
-
 /**
  * This is a representation of a number of chunks (NxN) for the purpose of calculating multibuildings
  */
@@ -33,6 +31,9 @@ public class MultiChunk {
 
     /** 同一栋楼的所有格子共享已选方向，偏移相对实际占地西北角。 */
     record MB(ILostCityMultiBuilding building, int offsetX, int offsetZ) {}
+
+    /** 模板与抽中它的风格整体排序，确保选址检查的来源与抽取时一致。 */
+    private record Candidate(MultiBuilding building, CityStyle style) {}
 
     /** 原有选址先完成占地，随后只用剩余次数尝试临街，避免前一栋挤占后一栋的用地。 */
     private record Reservation(MultiBuilding template, CityStyle style, int maxCellars, int x, int z, int turn, int remaining) {}
@@ -110,43 +111,36 @@ public class MultiChunk {
             }
         }
 
-        // Get all the desired multibuildings based on the percentage of the city styles and the counter
-        List<MultiBuilding> multiBuildings = new ArrayList<>();
+        // 同一网格内按风格所占区块数抽取候选，风格顺序固定。
+        List<Candidate> candidates = new ArrayList<>(cnt);
         List<CityStyle> styleList = new ArrayList<>(cityStyleCounter.getMap().keySet());
         styleList.sort(Comparator.comparing(CityStyle::getName));
-        List<CityStyle> styleForBuilding = new ArrayList<>();
         for (int i = 0 ; i < cnt ; i++) {
             // 继续按各风格在规划网格中的地块数抽样。
             CityStyle cityStyle = Tools.getRandomFromList(rand, styleList, style -> (float) cityStyleCounter.get(style));
             String multiBuilding = cityStyle.getRandomMultiBuilding(rand, topleft);
-            // 允许某些分区只提供单栋候选，未抽中时不创建残缺组合。
-            if (districts != null && multiBuilding == null) {
+            // 允许只提供单栋的风格，未抽中时不重抽，以免改变后续随机序列。
+            if (multiBuilding == null) {
                 continue;
             }
             MultiBuilding mb = AssetRegistries.MULTI_BUILDINGS.get(provider.getWorld(), multiBuilding);
             if (mb == null) {
                 throw new RuntimeException("Cannot find multibuilding: " + multiBuilding);
             }
-            multiBuildings.add(mb);
-            styleForBuilding.add(cityStyle);
+            candidates.add(new Candidate(mb, cityStyle));
         }
 
-        // Sort the multibuildings by size. Largest first
-        // 分区模式按原始索引稳定排序，让候选与来源风格始终配对，兼容模式保留旧顺序。
-        List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < multiBuildings.size(); i++) {
-            order.add(i);
-        }
-        // 大建筑先尝试，尺寸相同时保持抽取顺序。
-        order.sort(Comparator.comparingInt((Integer i) -> multiBuildings.get(i).getDimX() + multiBuildings.get(i).getDimZ()).reversed());
+        // 仍按两边之和从大到小稳定排序，同尺寸保持抽取顺序。
+        candidates.sort(Comparator.comparingInt((Candidate c) ->
+                c.building.getDimX() + c.building.getDimZ()).reversed());
 
         Random rotations = null;
         List<Reservation> reservations = null;
-        for (int i = 0 ; i < multiBuildings.size() ; i++) {
-            MultiBuilding mb = multiBuildings.get(order.get(i));
+        for (Candidate candidate : candidates) {
+            MultiBuilding mb = candidate.building;
             // 规划区域为正方形，任一边超出区域时换向也无法容纳。
             if (mb.getDimX() > areasize || mb.getDimZ() > areasize) continue;
-            CityStyle source = styleForBuilding.get(districts == null ? i : order.get(i));
+            CityStyle source = candidate.style;
             // Find the maximum possible number of cellars for all buildings in this multibuilding
             int maxCellars = 0;
             for (String b : mb.getBuildingSet()) {
@@ -279,33 +273,6 @@ public class MultiChunk {
         return false;
     }
 
-    /** 按母版名称显示占地，旋转不新增资源名。 */
-    private void dump() {
-        // Make a debug dump of the grid in this multichunk with each building a different character
-        Map<String, String> charMap = new HashMap<>();
-        String chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        System.out.println("################################");
-        System.out.println("mc = " + mc);
-        for (int z = 0 ; z < areasize ; z++) {
-            for (int x = 0 ; x < areasize ; x++) {
-                MB building = buildingGrid[x][z];
-                if (building == null) {
-                    System.out.print(" ");
-                } else {
-                    String name = building.building().getName();
-                    String s = charMap.get(name);
-                    if (s == null) {
-                        s = chars.substring(0, 1);
-                        chars = chars.substring(1);
-                        charMap.put(name, s);
-                    }
-                    System.out.print(s);
-                }
-            }
-            System.out.println();
-        }
-    }
-
     /** 检查整栋多区块建筑的占地、交通避让及区域边界。 */
     private boolean canPlaceBuilding(ChunkCoord topleft, IDimensionInfo provider, LostCityProfile profile, CityStyle buildingCityStyle, ILostCityMultiBuilding building,
                                      int cityLevel, int maxCellars, int x, int z) {
@@ -365,8 +332,8 @@ public class MultiChunk {
                     }
                 }
                 CityStyle cityStyle = City.getCityStyle(coord, provider, profile);
-                // 任何一格侵入受保护城区都整栋重试，跨区块部件不能截断。
-                if (districts != null && districts.conflicts(buildingCityStyle, coord, cityStyle)) {
+                // 降级的孤立片区保持单栋，园区归属已在上方逐格确认。
+                if (districts != null && districts.isolatedFragment(coord, cityStyle)) {
                     return false;
                 }
                 if (Objects.equals(cityStyle, buildingCityStyle)) {

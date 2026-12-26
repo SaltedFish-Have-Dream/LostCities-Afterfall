@@ -20,12 +20,9 @@ public class ProfileSetup {
 
     public static final Map<String, LostCityProfile> STANDARD_PROFILES = new HashMap<>();
 
+    /** 初始化内置预设，仅设置仍参与生成和界面显示的参数。 */
     private static void initStandardProfiles() {
         LostCityProfile profile;
-
-//        profile = new LostCityProfile("customized", false);
-//        profile.setDescription("Customized profile");
-//        standardProfiles.put(profile.getName(), profile);
 
         profile = new LostCityProfile("default", true);
         profile.setIconFile("textures/gui/icon_default.png");
@@ -37,11 +34,6 @@ public class ProfileSetup {
         profile.setWarning("Use this in combination with the Lost Worlds 'caves' world type");
         profile.setIconFile("textures/gui/icon_cavern.png");
         profile.LANDSCAPE_TYPE = LandscapeType.CAVERN;
-        profile.HORIZON = 128;
-        profile.FOG_RED = 0.0f;
-        profile.FOG_GREEN = 0.0f;
-        profile.FOG_BLUE = 0.0f;
-        profile.FOG_DENSITY = 0.02f;
         profile.EXPLOSION_CHANCE = 0;
         profile.MINI_EXPLOSION_CHANCE = 0;
         profile.GENERATE_LIGHTING = true;
@@ -77,7 +69,6 @@ public class ProfileSetup {
         profile.setIconFile("textures/gui/icon_floating.png");
         profile.CITY_CHANCE = 0.03f;
         profile.LANDSCAPE_TYPE = LandscapeType.FLOATING;
-        profile.HORIZON = 0;
 //        profile.WATERLEVEL_OFFSET = 70;
         profile.HIGHWAY_SUPPORTS = false;
         profile.BUILDING_MAXCELLARS = 1;
@@ -104,7 +95,6 @@ public class ProfileSetup {
         profile.LANDSCAPE_TYPE = LandscapeType.SPACE;
         profile.CITYSPHERE_OUTSIDE_PROFILE = "void_outside";
         profile.SPAWN_SPHERE = "<in>";
-        profile.HORIZON = 0;
         profile.CITYSPHERE_CHANCE = 0.9f;
         profile.CITYSPHERE_CLEARABOVE = 8;
         profile.CITYSPHERE_CLEARABOVE_UNTIL_AIR = true;
@@ -135,50 +125,14 @@ public class ProfileSetup {
         profile.GENERATE_LIGHTING = true;
         STANDARD_PROFILES.put(profile.getName(), profile);
 
-//        profile = new LostCityProfile("waterbubbles", true);
-//        profile.setDescription("Cities in drowned glass bubbles");
-//        profile.setExtraDescription("Note! No villages or strongholds in this profile!");
-//        profile.setIconFile("textures/gui/icon_bubbles.png");
-//        profile.LANDSCAPE_TYPE = LandscapeType.SPACE;
-//        profile.HORIZON = 90;
-////        profile.WATERLEVEL_OFFSET = 8;
-//        profile.CITYSPHERE_LANDSCAPE_OUTSIDE = true;
-//        profile.CITYSPHERE_OUTSIDE_PROFILE = "water_empty";
-//        profile.RAILWAYS_CAN_END = true;
-//        profile.RAILWAYS_ENABLED = false;
-//        profile.RAILWAY_STATIONS_ENABLED = false;
-//        profile.HIGHWAY_DISTANCE_MASK = 0;
-//        profile.RUBBLELAYER = false;
-//        profile.GROUNDLEVEL = 60;
-//        profile.EXPLOSION_CHANCE = 0;
-//        profile.MINI_EXPLOSION_CHANCE = 0;
-//        profile.CITY_CHANCE = 0.6f;
-//        profile.CITY_MAXRADIUS = 90;
-//        profile.CITY_THRESHOLD = .05f;
-//        profile.CITY_LEVEL0_HEIGHT = 60;
-//        profile.CITY_LEVEL1_HEIGHT = 66;
-//        profile.CITY_LEVEL2_HEIGHT = 72;
-//        profile.CITY_LEVEL3_HEIGHT = 78;
-//        profile.GENERATE_MANSIONS = false;
-//        profile.GENERATE_MINESHAFTS = false;
-//        profile.GENERATE_OCEANMONUMENTS = false;
-//        profile.GENERATE_SCATTERED = false;
-//        profile.GENERATE_VILLAGES = false;
-//        profile.GENERATE_STRONGHOLDS = false;
-//        profile.BUILDING_CHANCE = .3f;
-//        profile.GENERATE_LIGHTING = true;
-//        standardProfiles.put(profile.getName(), profile);
-
         profile = new LostCityProfile("biosphere_caves", true);
         profile.setDescription("Spheres in large caverns");
         profile.setWarning("Use this in combination with the Lost Worlds 'cavespheres' world type");
         profile.setIconFile("textures/gui/icon_cavespheres.png");
         profile.LANDSCAPE_TYPE = LandscapeType.CAVERNSPHERES;
-        profile.HORIZON = 30;
 //        profile.ALLOWED_BIOME_FACTORS = new String[] { "jungle=1", "jungle_hills=1", "jungle_edge=2" };
         profile.CITYSPHERE_MONORAIL_CHANCE = 0.0f;
         profile.CITYSPHERE_OUTSIDE_PROFILE = "cavern";
-        profile.CITYSPHERE_OUTSIDE_SURFACE_VARIATION = 0.5f;
 //        profile.SPAWN_BIOME = "jungle";   // @todo
         profile.SPAWN_SPHERE = "<in>";
         profile.EXPLOSION_CHANCE = 0.0f;
@@ -221,11 +175,9 @@ public class ProfileSetup {
         profile.setWarning("Preferably use this in combination with the Lost Worlds 'normal' world type");
         profile.setIconFile("textures/gui/icon_biosphere.png");
         profile.LANDSCAPE_TYPE = LandscapeType.SPHERES;
-        profile.HORIZON = 30;
 //        profile.ALLOWED_BIOME_FACTORS = new String[] { "jungle=1", "jungle_hills=1", "jungle_edge=2" };
         profile.CITYSPHERE_MONORAIL_CHANCE = 0.0f;
         profile.CITYSPHERE_OUTSIDE_PROFILE = "bio_wasteland";
-        profile.CITYSPHERE_OUTSIDE_SURFACE_VARIATION = 0.5f;
 //        profile.SPAWN_BIOME = "jungle";   // @todo
         profile.SPAWN_SPHERE = "<in>";
         profile.EXPLOSION_CHANCE = 0.0f;
@@ -349,38 +301,6 @@ public class ProfileSetup {
         profile.SEALEVEL = 89;
         profile.RUIN_CHANCE = 0.1f;
         STANDARD_PROFILES.put(profile.getName(), profile);
-
-//        profile = new LostCityProfile("chisel", true);
-//        profile.setDescription("Use Chisel blocks (only if chisel is available!)");
-//        profile.setIconFile("textures/gui/icon_chisel.png");
-//        profile.setWorldStyle("chisel");
-//        standardProfiles.put(profile.getName(), profile);
-//
-//        profile = new LostCityProfile("realistic", true);
-//        profile.setDescription("Realistic worldgen (similar to Quark's)");
-//        profile.setIconFile("textures/gui/icon_realistic.png");
-//        profile.GENERATOR_OPTIONS = "{\"coordinateScale\":175.0,\"heightScale\":75.0,\"lowerLimitScale\":512.0,\"upperLimitScale\":512.0,\"depthNoiseScaleX\":200.0,\"depthNoiseScaleZ\":200.0,\"depthNoiseScaleExponent\":0.5,\"mainNoiseScaleX\":165.0,\"mainNoiseScaleY\":106.61267,\"mainNoiseScaleZ\":165.0,\"baseSize\":8.267606,\"stretchY\":13.387607,\"biomeDepthWeight\":1.2,\"biomeDepthOffset\":0.2,\"biomeScaleWeight\":3.4084506,\"biomeScaleOffset\":0.0,\"seaLevel\":63,\"useCaves\":true,\"useDungeons\":true,\"dungeonChance\":7,\"useStrongholds\":true,\"useVillages\":true,\"useMineShafts\":true,\"useTemples\":true,\"useMonuments\":true,\"useRavines\":true,\"useWaterLakes\":true,\"waterLakeChance\":49,\"useLavaLakes\":true,\"lavaLakeChance\":80,\"useLavaOceans\":false,\"fixedBiome\":-1,\"biomeSize\":4,\"riverSize\":5,\"dirtSize\":33,\"dirtCount\":10,\"dirtMinHeight\":0,\"dirtMaxHeight\":256,\"gravelSize\":33,\"gravelCount\":8,\"gravelMinHeight\":0,\"gravelMaxHeight\":256,\"graniteSize\":33,\"graniteCount\":10,\"graniteMinHeight\":0,\"graniteMaxHeight\":80,\"dioriteSize\":33,\"dioriteCount\":10,\"dioriteMinHeight\":0,\"dioriteMaxHeight\":80,\"andesiteSize\":33,\"andesiteCount\":10,\"andesiteMinHeight\":0,\"andesiteMaxHeight\":80,\"coalSize\":17,\"coalCount\":20,\"coalMinHeight\":0,\"coalMaxHeight\":128,\"ironSize\":9,\"ironCount\":20,\"ironMinHeight\":0,\"ironMaxHeight\":64,\"goldSize\":9,\"goldCount\":2,\"goldMinHeight\":0,\"goldMaxHeight\":32,\"redstoneSize\":8,\"redstoneCount\":8,\"redstoneMinHeight\":0,\"redstoneMaxHeight\":16,\"diamondSize\":8,\"diamondCount\":1,\"diamondMinHeight\":0,\"diamondMaxHeight\":16,\"lapisSize\":7,\"lapisCount\":1,\"lapisCenterHeight\":16,\"lapisSpread\":16}";
-//        standardProfiles.put(profile.getName(), profile);
-
-//        profile = new LostCityProfile("water_empty", false);
-//        profile.setDescription("Private empty terrain for waterbubbles");
-////        profile.WATERLEVEL_OFFSET = -80;
-//        profile.RAILWAYS_ENABLED = false;
-//        profile.RAILWAY_STATIONS_ENABLED = false;
-//        profile.HIGHWAY_DISTANCE_MASK = 0;
-//        profile.RUBBLELAYER = false;
-//        profile.GROUNDLEVEL = 10;
-//        profile.EXPLOSION_CHANCE = 0;
-//        profile.MINI_EXPLOSION_CHANCE = 0;
-//        profile.CITY_CHANCE = 0.0f;
-//        profile.GENERATE_MANSIONS = false;
-//        profile.GENERATE_MINESHAFTS = false;
-//        profile.GENERATE_OCEANMONUMENTS = false;
-//        profile.GENERATE_SCATTERED = false;
-//        profile.GENERATE_VILLAGES = false;
-//        profile.GENERATE_STRONGHOLDS = false;
-//        profile.BUILDING_CHANCE = 0.0f;
-//        standardProfiles.put(profile.getName(), profile);
 
         profile = new LostCityProfile("bio_wasteland", false);
         profile.setDescription("Private wasteland for biospheres");

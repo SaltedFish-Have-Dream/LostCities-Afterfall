@@ -33,7 +33,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -119,20 +118,13 @@ public final class PartUpdater {
             int y = cell.sourceIndex() / sliceSize;
             char initial = sourceSymbol(original, cell.sourceIndex());
             CompiledPalette palette = palettes.get(paletteCoord(level, placement));
-            if (cell.compareTemplateData()) {
-                var info = palette.getInfo(initial);
-                if (BlockEntityTemplate.hasGenerationHook(info) || Objects.equals(cell.blockEntity(),
-                        BlockEntityTemplate.expected(cell.current(), BlockEntityTemplate.payload(info)))) {
-                    continue;
-                }
-            }
             // 逆向映射需区分同一模板的不同朝向。
             Map<ChunkPartData.Material, List<Character>> reversePalette = symbols.computeIfAbsent(placement,
                     key -> reversePalette(palette, feature, key));
             BlockState desired = cell.current();
             if (desired.isAir()) {
                 desired = switch (placement.mode()) {
-                    case HARD_AIR_PART, ROTATED_BUILDING, FURNISHED_BUILDING -> Blocks.STRUCTURE_VOID.defaultBlockState();
+                    case HARD_AIR_PART, FURNISHED_BUILDING -> Blocks.STRUCTURE_VOID.defaultBlockState();
                     case PART, WATER_LEVEL_PART -> Blocks.CAVE_AIR.defaultBlockState();
                     case BRIDGE, SUPPORT, SCATTERED_SUPPORT -> Blocks.AIR.defaultBlockState();
                 };
@@ -224,9 +216,6 @@ public final class PartUpdater {
     static BlockState transform(LostCityTerrainFeature feature, ChunkPartData.Placement placement, BlockState state) {
         if (placement.mode() == ChunkPartData.Mode.FURNISHED_BUILDING) {
             return BuildingRotation.rotate(state, placement.transform().getMcRotation());
-        }
-        if (placement.mode() == ChunkPartData.Mode.ROTATED_BUILDING) {
-            return state.rotate(placement.transform().getMcRotation());
         }
         return placement.rotatesBlocks() ? feature.transformBlockState(placement.transform(), state) : state;
     }

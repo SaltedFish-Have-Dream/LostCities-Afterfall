@@ -2,7 +2,7 @@
 
 ## AfterFall streets
 
-The `lostcity.streetGenerationMode` choices in `afterfall.24` are `LEGACY` (original Lost Cities streets), `HIERARCHICAL_GRID_V1` (default grid) and [`ADAPTIVE_GRID_V4_5`](afterfall_roads_v4.md) (AfterFall's `af_city`). A supported mode saved for a dimension takes precedence over the profile. Use a fresh world for comparisons. Profiles naming a retired V3–V4.4.2 mode fail validation. Update the source profile before deployment. There is no save migration. An unknown stored mode logs an error and falls back to `LEGACY`, which can cause seams at old chunk boundaries.
+The `lostcity.streetGenerationMode` choices since `afterfall.24` are `LEGACY` (original Lost Cities streets), `HIERARCHICAL_GRID_V1` (default grid) and [`ADAPTIVE_GRID_V4_5`](afterfall_roads_v4.md) (AfterFall's `af_city`). A supported mode saved for a dimension takes precedence over the profile. Use a fresh world for comparisons. Profiles naming a retired V3–V4.4.2 mode fail validation. Update the source profile before deployment. There is no save migration. An unknown stored mode logs an error and falls back to `LEGACY`, which can cause seams at old chunk boundaries.
 
 All keys below belong to `lostcity`. Counts and lengths are integers in chunks unless marked as probabilities. The two grid modes share these settings.
 
@@ -34,6 +34,10 @@ Closed blocks must meet the interior width on both axes, excluding roads. For ir
 
 A primary block can have one straight secondary bridge. Both banks need level-zero roads and approaches, a continuous submerged gap, no level-zero highway in the crossing or approaches, and primary access on at least one bank. The planner reserves space for parallel primary bridges and rejects local cycles of 22 steps or fewer. `OVERRIDE_MINOR` protects the selected bridgeheads and one approach chunk per side. `OVERRIDE_ALL` can suppress a crossing. Tertiary roads never receive bridges.
 
+## Retired profile fields
+
+As of `afterfall.25`, profiles no longer expose or export `client.horizon`, `client.fogRed`, `client.fogGreen`, `client.fogBlue`, `client.fogDensity`, `cityspheres.sphereSurfaceVariation`, `cityspheres.outsideSurfaceVariation` or `cityspheres.outsideGroundLevel`. Existing JSON files can contain these unused keys. They have no effect. Configure the outside profile's ground level through its own `lostcity.groundLevel`.
+
 ## AfterFall districts
 
 The district data pack can optionally set [`suburbRedistribution`](afterfall_custom_zones_v2.md#c2) at the top level of its district profile. This number ranges from 0 to 1 and defaults to 0. AfterFall uses 0.85 in both the release and test packs. It redistributes the residential and suburban bands within the existing city footprint.
@@ -42,9 +46,9 @@ The district data pack can optionally set [`suburbRedistribution`](afterfall_cus
 
 The referenced district data pack may specify `relocateCenters`, `reduceFragments` and `suburbanFragments` at the top level. Each accepts `true` or `false` and defaults to true for `afterfall:metro` in `afterfall:city` and false elsewhere. These [V5 options](afterfall_city_planning_v5.md) are independent of the LC profile JSON fields. Relocation preserves the initial chance and radius draw and permits an eight-chunk local shift on supported terrain. Fragment reduction preserves substantial inner districts and converts small unprotected groups to residential use. When reduction is enabled, `suburbanFragments` gives a group suburban single lots if it shares no edge with buildable residential land. This requires a registered `styles.default.suburb` and otherwise falls back to residential use.
 
-In the referenced district profile, omit `specialZones` for V1 industrial sectors. Set it to an empty array for four ordinary districts or list resources from `data/<namespace>/lostcities/specialzones/` for [V2.1 standalone zones](afterfall_custom_zones_v2.md). Ordinary cities always take priority. Zone spacing uses chunks and radius uses blocks.
+The district profile must include `specialZones`. Use `[]` for four ordinary districts alone or list resources from `data/<namespace>/lostcities/specialzones/` for [shared special zones](afterfall_custom_zones_v2.md). Ordinary cities always take priority. The old industrial sector and independent grids were removed in `afterfall.25`.
 
-Omit `specialZoneSettings` to retain V2 independent grids with per-zone `spacing` and `chance`. For a shared grid, set `"specialZoneSettings": {"spacing": 40, "chance": 1.0}` alongside `specialZones` in the district profile. Both fields are required in this object. Spacing ranges from 1 to 65536 chunks and chance ranges from 0 to 1 per cell. Replace each zone's independent settings with a positive integer `weight` (1–2147483647). Disabled zones are excluded. A zone's maximum radius must be at most eight times the spacing in blocks. The generator draws one type per accepted cell and tries up to 16 positions without changing type. Weights affect selection before terrain filtering. Reordering IDs is safe. Changing mode, weights, or types may change the layout. Unbuilt lots retain terrain. Ordinary districts can expose string tags through `districtTraits`. These fields are data pack settings, separate from the LC profile.
+For a non-empty list, set `"specialZoneSettings": {"spacing": 40, "chance": 1.0}` alongside `specialZones` in the district profile. Both fields are required in this object. Spacing ranges from 1 to 65536 chunks and chance ranges from 0 to 1 per cell. Replace each zone's independent settings with a positive integer `weight` (1–2147483647). Disabled zones are excluded. A zone's maximum radius must be at most eight times the spacing in blocks. The generator draws one type per accepted cell and tries up to 16 positions without changing type. Weights affect selection before terrain filtering. Reordering IDs is safe. Changing grid parameters, weights or types may change the layout. Unbuilt lots retain terrain. Ordinary districts can expose string tags through `districtTraits`. These fields are data pack settings, separate from the LC profile.
 
 ## Cavern spawn
 

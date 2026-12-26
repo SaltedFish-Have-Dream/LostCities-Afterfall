@@ -1,15 +1,12 @@
 package mcjty.lostcities.worldgen.district;
 
-import java.util.Random;
-
 /** 纯几何计算。坐标按区块计，半径与距离按方块计。 */
 public final class DistrictRules {
     public enum Zone {
         CORE("core", "商业核心", 0xe54b45),
         DENSE("dense", "高密度城区", 0x9d65d9),
         RESIDENTIAL("residential", "普通城区", 0xffcf54),
-        SUBURB("suburb", "郊区", 0x57b378),
-        INDUSTRIAL("industrial", "工业仓储区", 0xa66a41);
+        SUBURB("suburb", "郊区", 0x57b378);
 
         public final String key;
         public final String label;
@@ -22,7 +19,7 @@ public final class DistrictRules {
             this.rgb = rgb;
         }
 
-        /** 工业楼的整栋占地必须避开内两圈。 */
+        /** 核心和高密度两圈参与内城连通片判定。 */
         public boolean protectedArea() {
             return this == CORE || this == DENSE;
         }
@@ -40,7 +37,6 @@ public final class DistrictRules {
     private final long salt;
     private final double core, dense, residential, threshold;
     private final int minCenters;
-    private final double chance, inner, outer, minAngle, maxAngle;
     private final double residentialSquared, areaShift;
 
     // 双角相位按 64 个方向等分。只在类初始化时计算三角函数。
@@ -51,24 +47,13 @@ public final class DistrictRules {
 
     /** 复制加载时校验过的配置，不保留可变注册表对象。 */
     public DistrictRules(long salt, double core, double dense, double residential, int minCenters,
-                         double threshold, double chance, double inner, double outer, double minAngle, double maxAngle) {
-        this(salt, core, dense, residential, minCenters, threshold, chance, inner, outer, minAngle, maxAngle, 0);
-    }
-
-    public DistrictRules(long salt, double core, double dense, double residential, int minCenters,
-                         double threshold, double chance, double inner, double outer, double minAngle, double maxAngle,
-                         double suburbRedistribution) {
+                         double threshold, double suburbRedistribution) {
         this.salt = salt;
         this.core = core;
         this.dense = dense;
         this.residential = residential;
         this.minCenters = minCenters;
         this.threshold = threshold;
-        this.chance = chance;
-        this.inner = inner;
-        this.outer = outer;
-        this.minAngle = minAngle;
-        this.maxAngle = maxAngle;
         residentialSquared = residential * residential;
         // 对称地增减扇形面积。分界始终在高密度圈和城市半径之间。
         areaShift = suburbRedistribution * Math.min(residentialSquared - dense * dense, 1 - residentialSquared);
@@ -106,7 +91,7 @@ public final class DistrictRules {
             }
         }
 
-        /** 从主导中心向外分圈，郊区合力修正后再检查工业扇区。 */
+        /** 从主导中心向外分圈，多中心合力只允许把郊区提升为住宅。 */
         public Sample finish(int x, int z, float sum) {
             if (count == 0) {
                 return new Sample(0, 0, 0, 0, 0, sum, 0, null, null, false);
@@ -118,10 +103,6 @@ public final class DistrictRules {
             // 合力只能提升郊区，不能制造新的核心。
             boolean suppressed = base == Zone.SUBURB && count >= minCenters && sum >= threshold;
             Zone zone = suppressed ? Zone.RESIDENTIAL : base;
-            // 只检查主导中心，避免弱中心侵占核心。
-            if (!zone.protectedArea() && u >= inner && u < outer && inSector(x - cx, z - cz, rank(cx, cz))) {
-                zone = Zone.INDUSTRIAL;
-            }
             return new Sample(cx, cz, radius, distance, maximum, sum, count, base, zone, suppressed);
         }
 
@@ -141,19 +122,5 @@ public final class DistrictRules {
                     / (dx * dx + dz * dz);
             return delta >= areaShift * (1 - overlap * overlap) * direction;
         }
-    }
-
-    /** 中心共享扇区方向，以正 X 为零度，向正 Z 旋转。 */
-    private boolean inSector(int dx, int dz, long center) {
-        // 使用专用盐，工业扇区变化不影响 LC 建筑抽取。
-        Random random = new Random(center ^ 0x66b6285ee6ad41c5L);
-        if (random.nextDouble() >= chance) {
-            return false;
-        }
-        double heading = random.nextDouble() * 360;
-        double width = minAngle + random.nextDouble() * (maxAngle - minAngle);
-        // 跨过零度时仍取最短角差。
-        double delta = Math.IEEEremainder(Math.toDegrees(Math.atan2(dz, dx)) - heading, 360);
-        return Math.abs(delta) <= width / 2;
     }
 }

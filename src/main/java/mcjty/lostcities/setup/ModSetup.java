@@ -2,7 +2,6 @@ package mcjty.lostcities.setup;
 
 import mcjty.lostcities.api.ILostCityProfileSetup;
 import mcjty.lostcities.config.ProfileSetup;
-import mcjty.lostcities.network.PacketHandler;
 import mcjty.lostcities.worldgen.lost.cityassets.AssetRegistries;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -28,17 +27,9 @@ public class ModSetup {
         ProfileSetup.setupProfiles();
     }
 
+    /** 注册实际使用的游戏事件；预设由本地配置和数据包加载。 */
     public void init(FMLCommonSetupEvent e) {
-        PacketHandler.registerMessages("lostcities");
-
         MinecraftForge.EVENT_BUS.register(new ForgeEventHandlers());
-        // @todo 1.14
-//        MinecraftForge.TERRAIN_GEN_BUS.register(new TerrainEventHandlers());
-
-        // @todo 1.14
-//        LootTableList.register(new ResourceLocation(LostCities.MODID, "chests/lostcitychest"));
-//        LootTableList.register(new ResourceLocation(LostCities.MODID, "chests/raildungeonchest"));
-
         AssetRegistries.reset();
     }
 }

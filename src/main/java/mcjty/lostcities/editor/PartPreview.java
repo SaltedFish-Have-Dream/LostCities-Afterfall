@@ -47,9 +47,6 @@ public final class PartPreview {
     private record Override(BuildingPartRE original, BuildingPartRE updated, boolean invalid) {
     }
 
-    private record AuthoredPart(BuildingPartRE part, CompiledPalette palette) {
-    }
-
     private record Rendering(ChunkPartData.Placement placement, BuildingInfo info, LostCityTerrainFeature feature,
                              BuildingPartRE original, BuildingPartRE updated, BuildingPart updatedPart,
                              CompiledPalette originalPalette, CompiledPalette updatedPalette,
@@ -159,6 +156,7 @@ public final class PartPreview {
         return new RefreshResult(true, chunks, blocks, errors);
     }
 
+    /** 刷新受模板或调色板修改影响的区块，沿用快照中的原始实体数据。 */
     private static int refreshChunk(PartUpdates workspace, EditPalettes palettes, Registry<BuildingPartRE> registry,
                                     Map<ResourceLocation, Override> overrides, Set<String> errors, LevelChunk chunk,
                                     ServerLevel level, IDimensionInfo dimension, ChunkPartData data) {
@@ -182,7 +180,8 @@ public final class PartPreview {
             return 0;
         }
         Random random = new Random();
-        return data.repaint(chunk, authoredBlockEntities(level, dimension, registry), (placement, source, pos, original, previous) -> {
+        // 无效的模板保留上次预览，其他格子按新模板或原快照更新。
+        return data.repaint(chunk, (placement, source, pos, original, previous) -> {
             if (invalid.contains(placement)) {
                 return previous;
             }
@@ -230,51 +229,14 @@ public final class PartPreview {
         return new Rendering(placement, info, feature, override.original(), override.updated(), updated, originalPalette, updatedPalette, new HashMap<>());
     }
 
-    /** 核对方块类型，并用原始模板数据还原方块实体基线。 */
-    private static ChunkPartData.OriginalBlockEntity authoredBlockEntities(ServerLevel level, IDimensionInfo dimension,
-                                                                         Registry<BuildingPartRE> registry) {
-        Map<ChunkPartData.Placement, AuthoredPart> originals = new HashMap<>();
-        LostCityTerrainFeature feature = dimension.getFeature();
-        // 逐格查询模板，缓存同一次铺设的调色板。
-        return (placement, source, state) -> {
-            // 丢失或尺寸变更的部件无法提供可靠的初始数据。
-            AuthoredPart authored = originals.computeIfAbsent(placement, key -> {
-                ResourceLocation id = DataTools.fromName(key.partName());
-                BuildingPartRE part = registry.get(id);
-                if (part == null) {
-                    return null;
-                }
-                try {
-                    PartUpdater.checkDimensions(key, part);
-                } catch (IllegalArgumentException e) {
-                    return null;
-                }
-                BuildingInfo info = BuildingInfo.getBuildingInfo(PartUpdater.paletteCoord(level, key), dimension);
-                return new AuthoredPart(part, feature.computePalette(info, new BuildingPart(part.setRegistryName(id))));
-            });
-            if (authored == null) {
-                return null;
-            }
-            char symbol = PartUpdater.sourceSymbol(authored.part(), source);
-            Palette.Info entry = authored.palette().getInfo(symbol);
-            // 仅接受当前方块类型仍与旋转后候选匹配的模板。
-            if (BlockEntityTemplate.hasGenerationHook(entry) || authored.palette().getAll(symbol).stream()
-                    .noneMatch(candidate -> PartUpdater.transform(feature, placement, candidate).getBlock() == state.getBlock())) {
-                return null;
-            }
-            return BlockEntityTemplate.expected(state, BlockEntityTemplate.payload(entry));
-        };
-    }
-
-    public static RevertResult revert(LevelChunk chunk, ChunkPartData data, IDimensionInfo dimension) throws IOException {
+    /** 归档模板修改，直接按区块初始快照回退方块和实体。 */
+    public static RevertResult revert(LevelChunk chunk, ChunkPartData data) throws IOException {
         List<ResourceLocation> parts = new ArrayList<>();
         for (ChunkPartData.Placement placement : data.placements()) {
             parts.add(DataTools.fromName(placement.partName()));
         }
         PartUpdates.Archive archive = PartUpdates.open().archive(parts);
-        ServerLevel level = (ServerLevel) chunk.getLevel();
-        Registry<BuildingPartRE> registry = level.registryAccess().registryOrThrow(CustomRegistries.PART_REGISTRY_KEY);
-        int blocks = data.repaint(chunk, authoredBlockEntities(level, dimension, registry), null);
+        int blocks = data.repaint(chunk, null);
         return new RevertResult(blocks, archive.files(), archive.directory());
     }
 }

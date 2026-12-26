@@ -19,7 +19,6 @@ public class LostCityProfile implements ILostCityProfile {
     public static final String CATEGORY_EXPLOSIONS = "explosions";
     public static final String CATEGORY_CITIES = "cities";
     public static final String CATEGORY_CITY_SPHERES = "cityspheres";
-    public static final String CATEGORY_CLIENT = "client";
     public static final int MIN_RAILWAY_SPACING = 4;
     public static final int MAX_RAILWAY_SPACING = 128;
     public static final int DEFAULT_RAILWAY_SPACING = 10;
@@ -147,15 +146,11 @@ public class LostCityProfile implements ILostCityProfile {
     public boolean CITYSPHERE_32GRID = false;
     public float CITYSPHERE_FACTOR = 1.2f;
     public float CITYSPHERE_CHANCE = 0.7f;
-    public float CITYSPHERE_SURFACE_VARIATION = 1.0f;
-    public float CITYSPHERE_OUTSIDE_SURFACE_VARIATION = 1.0f;
     public float CITYSPHERE_MONORAIL_CHANCE = 0.8f;
     public int CITYSPHERE_CLEARABOVE = 0;
     public int CITYSPHERE_CLEARBELOW = 0;
     public boolean CITYSPHERE_CLEARABOVE_UNTIL_AIR = false;
     public boolean CITYSPHERE_CLEARBELOW_UNTIL_AIR = false;
-
-    public int CITYSPHERE_OUTSIDE_GROUNDLEVEL = -1; // DEPRECATED
 
     public String CITYSPHERE_OUTSIDE_PROFILE = "";
     public boolean CITYSPHERE_ONLY_PREDEFINED = false;
@@ -237,12 +232,6 @@ public class LostCityProfile implements ILostCityProfile {
 
     public int BEDROCK_LAYER = 1;
 
-    public float HORIZON = -1f;
-    public float FOG_RED = -1.0f;
-    public float FOG_GREEN = -1.0f;
-    public float FOG_BLUE = -1.0f;
-    public float FOG_DENSITY = -1.0f;
-
     public String SPAWN_BIOME = "";
     public String SPAWN_CITY = "";
     public String SPAWN_SPHERE = "";
@@ -296,13 +285,11 @@ public class LostCityProfile implements ILostCityProfile {
         cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_EXPLOSIONS, "Settings related to explosions and damage for the " + name + " profile");
         cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_CITIES, "Settings related to city generation for the " + name + " profile");
         cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_CITY_SPHERES, "Settings related to city sphere generation for the " + name + " profile");
-        cfg.addCustomCategoryComment(LostCityProfile.CATEGORY_CLIENT, "Client side settings for the " + name + " profile");
 
         initLostcity(cfg);
         initExplosions(cfg);
         initCities(cfg);
         initCitySpheres(cfg);
-        initClient(cfg);
     }
 
     public String getCategoryCitySpheres() {
@@ -313,14 +300,7 @@ public class LostCityProfile implements ILostCityProfile {
         return LostCityProfile.CATEGORY_LOSTCITY;
     }
 
-    private void initClient(Configuration cfg) {
-        HORIZON = cfg.getFloat("horizon", LostCityProfile.CATEGORY_CLIENT, HORIZON, -1f, 256f, "This is used client-side (but only if the client has this mod) to set the height of the horizon");
-        FOG_RED = cfg.getFloat("fogRed", LostCityProfile.CATEGORY_CLIENT, FOG_RED, -1f, 1f, "This is used client-side (but only if the client has this mod) for the fog color");
-        FOG_GREEN = cfg.getFloat("fogGreen", LostCityProfile.CATEGORY_CLIENT, FOG_GREEN, -1f, 1f, "This is used client-side (but only if the client has this mod) for the fog color");
-        FOG_BLUE = cfg.getFloat("fogBlue", LostCityProfile.CATEGORY_CLIENT, FOG_BLUE, -1f, 1f, "This is used client-side (but only if the client has this mod) for the fog color");
-        FOG_DENSITY = cfg.getFloat("fogDensity", LostCityProfile.CATEGORY_CLIENT, FOG_DENSITY, -1f, 1f, "This is used client-side (but only if the client has this mod) for the fog density");
-    }
-
+    /** 加载球体配置。球外地面高度由球外预设决定。 */
     private void initCitySpheres(Configuration cfg) {
         CITYSPHERE_FACTOR = cfg.getFloat("citySphereFactor", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_FACTOR, 0.1f, 10.0f, "Only used in 'space' landscape. This factor will be multiplied with the radius of the city to calculate the radius of the outer sphere");
         CITYSPHERE_CHANCE = cfg.getFloat("citySphereChance", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_CHANCE, 0.0f, 1.0f, "The chance that a city sphere will be generated");
@@ -328,12 +308,9 @@ public class LostCityProfile implements ILostCityProfile {
         CITYSPHERE_CLEARABOVE_UNTIL_AIR = cfg.getBoolean("citySphereClearAboveUntilAir", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_CLEARABOVE_UNTIL_AIR, "If enabled this will additionally clear blocks above what is already cleared by CLEARBOVE until air is reached");
         CITYSPHERE_CLEARBELOW = cfg.getInt("citySphereClearBelow", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_CLEARBELOW, 0, 1024, "Number of blocks to clear below the top city sphere (0 is disabled)");
         CITYSPHERE_CLEARBELOW_UNTIL_AIR = cfg.getBoolean("citySphereClearBelowUntilAir", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_CLEARBELOW_UNTIL_AIR, "If enabled this will additionally clear blocks below what is already cleared by CLEARBELOW until air is reached");
-        CITYSPHERE_SURFACE_VARIATION = cfg.getFloat("sphereSurfaceVariation", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_SURFACE_VARIATION, 0.0f, 1.0f, "Smaller numbers make the surface inside a city sphere more varied");
-        CITYSPHERE_OUTSIDE_SURFACE_VARIATION = cfg.getFloat("outsideSurfaceVariation", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_OUTSIDE_SURFACE_VARIATION, 0.0f, 1.0f, "Smaller numbers make the surface outside a city sphere more varied");
         CITYSPHERE_MONORAIL_CHANCE = cfg.getFloat("monorailChance", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_MONORAIL_CHANCE, 0.0f, 1.0f, "The chance that a city will have a monorail connection in a certain direction. There will only be an actual connection if there is a city in that direction that also wants a monorail");
         CITYSPHERE_ONLY_PREDEFINED = cfg.getBoolean("onlyPredefined", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_ONLY_PREDEFINED,
                 "If this is true then only predefined spheres are generated");
-        CITYSPHERE_OUTSIDE_GROUNDLEVEL = cfg.getInt("outsideGroundLevel", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_OUTSIDE_GROUNDLEVEL, -1, 256, "Ground level for outside city spheres (DEPRECATED, USE GROUNDLEVEL OF OTHER PROFILE)");
         CITYSPHERE_OUTSIDE_PROFILE = cfg.getString("outsideProfile", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_OUTSIDE_PROFILE, "An optional profile to use for the outside world");
         CITYSPHERE_MONORAIL_HEIGHT_OFFSET = cfg.getInt("monorailOffset", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_MONORAIL_HEIGHT_OFFSET, -100, 100, "Offset compared to main height");
         CITYSPHERE_32GRID = cfg.getBoolean("grid32", LostCityProfile.CATEGORY_CITY_SPHERES, CITYSPHERE_32GRID, "If this is true then city spheres are aligned to a 32x32 grid. Otherwise they are aligned to a 16x16 grid");

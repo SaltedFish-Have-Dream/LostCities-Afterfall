@@ -31,7 +31,6 @@ public class City {
 
     private static volatile Map<ChunkCoord, PredefinedCity> predefinedCityMap = null;
     private static volatile Map<ChunkCoord, PredefinedBuilding> predefinedBuildingMap = null;
-    private static volatile Map<ChunkCoord, PredefinedStreet> predefinedStreetMap = null;
 
     // If cityChance == -1 then this is used to control where cities are
     private static final Map<ResourceKey<Level>, CityRarityMap> CITY_RARITY_MAP = new ConcurrentHashMap<>();
@@ -42,7 +41,6 @@ public class City {
     public static synchronized void cleanCache() {
         predefinedCityMap = null;
         predefinedBuildingMap = null;
-        predefinedStreetMap = null;
         CITY_RARITY_MAP.clear();
         CITY_STYLE_CACHE.clear();
         OCCUPIED_CHUNKS_BUILDING = null;
@@ -90,7 +88,7 @@ public class City {
         return OCCUPIED_CHUNKS_STREET.get(coord);
     }
 
-    // Return true if a chunk is occupied (by a predefined building or street)
+    /** 预设街道与建筑的完整占地均可强制建城，组合楼尺寸由母版决定。 */
     public static boolean isChunkOccupied(IDimensionInfo provider, ChunkCoord coord) {
         calculateOccupied(provider);
         return OCCUPIED_CHUNKS_BUILDING.containsKey(coord) || OCCUPIED_CHUNKS_STREET.containsKey(coord);
@@ -153,32 +151,6 @@ public class City {
             }
         }
     }
-
-    public static PredefinedStreet getPredefinedStreet(CommonLevelAccessor level, ChunkCoord coord) {
-        Map<ChunkCoord, PredefinedStreet> streets = predefinedStreetMap;
-        if (streets == null) {
-            synchronized (City.class) {
-                streets = predefinedStreetMap;
-                if (streets == null) {
-                    AssetRegistries.loadPredefinedStuff(level);
-                    Map<ChunkCoord, PredefinedStreet> newStreets = new HashMap<>();
-                    for (PredefinedCity city : AssetRegistries.PREDEFINED_CITIES.getIterable()) {
-                        for (PredefinedStreet street : city.getPredefinedStreets()) {
-                            newStreets.put(new ChunkCoord(city.getDimension(),
-                                    city.getChunkX() + street.relChunkX(), city.getChunkZ() + street.relChunkZ()), street);
-                        }
-                    }
-                    streets = Collections.unmodifiableMap(newStreets);
-                    predefinedStreetMap = streets;
-                }
-            }
-        }
-        if (streets.isEmpty()) {
-            return null;
-        }
-        return streets.get(coord);
-    }
-
 
     /** 对外只暴露实际中心，避免迁移前后的坐标同时被视作城市中心。 */
     public static boolean isCityCenter(ChunkCoord coord, IDimensionInfo provider) {
@@ -381,29 +353,10 @@ public class City {
         return planner == null ? ordinaryFactor(coord, provider, profile) : planner.factor(coord);
     }
 
-    /** 仅计算原版城市合力；特殊区域选址直接调用此入口，避免回到最终规划。 */
+    /** 计算普通城市合力，独立园区选址也通过这个入口查询。 */
     public static float ordinaryFactor(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile) {
-        // If we have a predefined building here we force a high city factor
-
-        PredefinedBuilding predefinedBuilding = getPredefinedBuildingAtTopLeft(provider.getWorld(), coord);
-        if (predefinedBuilding != null) {
-            return 1.0f;
-        }
-        PredefinedStreet predefinedStreet = getPredefinedStreet(provider.getWorld(), coord);
-        if (predefinedStreet != null) {
-            return 1.0f;
-        }
-
-        predefinedBuilding = getPredefinedBuildingAtTopLeft(provider.getWorld(), coord.west());
-        if (predefinedBuilding != null && predefinedBuilding.multi()) {
-            return 1.0f;
-        }
-        predefinedBuilding = getPredefinedBuildingAtTopLeft(provider.getWorld(), coord.northWest());
-        if (predefinedBuilding != null && predefinedBuilding.multi()) {
-            return 1.0f;
-        }
-        predefinedBuilding = getPredefinedBuildingAtTopLeft(provider.getWorld(), coord.north());
-        if (predefinedBuilding != null && predefinedBuilding.multi()) {
+        // 直接查询已展开的完整占地，避免矩形楼漏掉远端或把楼外邻区当成预设地块。
+        if (isChunkOccupied(provider, coord)) {
             return 1.0f;
         }
 

@@ -142,47 +142,6 @@ public class DamageArea {
         return false;
     }
 
-    // Return true if this subchunk is completely destroyed by an explosion
-    public boolean isCompletelyDestroyed(int y) {
-        AABB box = new AABB(chunkX << 4, y * 16, chunkZ << 4, (chunkX << 4) + 15, (y * 16) + 15, (chunkZ << 4) + 15);
-        for (Explosion explosion : explosions) {
-            double dmax = GeometryTools.maxSquaredDistanceBoxPoint(box, explosion.getCenter());
-            int sqdist = explosion.getRadius() * explosion.getRadius();
-            if (dmax <= sqdist) {
-                // The distance at which this explosion is totally fatal (destroys all blocks)
-                double dist = (explosion.getRadius() - 3.0 * explosion.getRadius()) / -3.0;
-                dist *= dist;
-                if (dmax <= dist) {
-                    return true;
-                }
-            }
-        }
-        return false;
-
-    }
-
-    // Get the lowest height that is affected by an explosion
-    public int getLowestExplosionHeight() {
-        // @todo Technically not correct (should also cover below 0 and above 256)
-        for (int yy = 0 ; yy < 16 ; yy++) {
-            if (hasExplosions(yy)) {
-                return yy * 16;
-            }
-        }
-        return -1;
-    }
-
-    // Get the lowest height that is affected by an explosion
-    public int getHighestExplosionHeight() {
-        // @todo Technically not correct (should also cover below 0 and above 256)
-        for (int yy = 15 ; yy >= 0 ; yy--) {
-            if (hasExplosions(yy)) {
-                return yy * 16 + 15;
-            }
-        }
-        return -1;
-    }
-
     // Give an indication of how much damage this chunk got
     public float getDamageFactor() {
         float damage = 0.0f;

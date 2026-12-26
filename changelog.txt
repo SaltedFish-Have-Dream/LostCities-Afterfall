@@ -1,3 +1,9 @@
+1.20-7.5.13-afterfall.25:
+- Special zones now use one weighted grid. Use specialZoneSettings with weighted specialZones, or an empty list to disable zones.
+- Multi-buildings keep their source style when sorted in all profiles. Predefined buildings reserve their exact footprint for city generation.
+- Removed unused fog, horizon and sphere settings, obsolete profile messages and the unused player spawn flag. Update both client and server.
+- Building previews and reverts now use the current rotation and block entity snapshots. Older editing snapshots are unsupported.
+
 1.20-7.5.13-afterfall.24:
 - Retired the ten experimental street modes from V3 through V4.4.2. Use LEGACY, HIERARCHICAL_GRID_V1 (default) or ADAPTIVE_GRID_V4_5 in profiles. Retired layouts have no save migration.
 
