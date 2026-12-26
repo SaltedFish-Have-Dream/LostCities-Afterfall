@@ -8,6 +8,7 @@ Developer documentation:
 
 - [Asset system and custom expansions](https://mcjty.eu/docs/mods/lost-cities/asset_structure)
 - [City generation](https://mcjty.eu/docs/mods/lost-cities/city_generation)
+- [AfterFall V5 局部迁移、内城区碎片治理与同种子对照](docs/afterfall_city_planning_v5.md)
 - [AfterFall V1.2.1 建筑临街、主入口定位与多区块旋转](docs/afterfall_building_placement.md)
 - [郊区住宅方向性间距与社区绿地规划（设计草案）](docs/afterfall_residential_spacing_plan.md)
 - [郊区住宅原生独立性与社区绿地（试验方案）](docs/afterfall_residential_loneliness.md)

@@ -9,6 +9,7 @@ import mcjty.lostcities.worldgen.ChunkHeightmap;
 import mcjty.lostcities.worldgen.IDimensionInfo;
 import mcjty.lostcities.worldgen.district.DistrictPlanner;
 import mcjty.lostcities.worldgen.district.DistrictRules;
+import mcjty.lostcities.worldgen.district.LocalCityCenters;
 import mcjty.lostcities.worldgen.lost.cityassets.*;
 import mcjty.lostcities.worldgen.lost.regassets.data.PredefinedBuilding;
 import mcjty.lostcities.worldgen.lost.regassets.data.PredefinedStreet;
@@ -179,7 +180,15 @@ public class City {
     }
 
 
+    /** 对外只暴露实际中心，避免迁移前后的坐标同时被视作城市中心。 */
     public static boolean isCityCenter(ChunkCoord coord, IDimensionInfo provider) {
+        DistrictPlanner districts = DistrictPlanner.get(provider, provider.getProfile());
+        return districts != null && districts.centers() != null
+                ? districts.centers().at(coord) != null : isOriginalCenter(coord, provider);
+    }
+
+    /** 仅供原始中心索引和未启用迁移的世界使用，保留原抽签序列。 */
+    public static boolean isOriginalCenter(ChunkCoord coord, IDimensionInfo provider) {
         PredefinedCity city = getPredefinedCity(provider.getWorld(), coord);
         if (city != null) {
             return true;
@@ -204,10 +213,18 @@ public class City {
         }
     }
 
-    /**
-     * Return the radius of the city with the given center
-     */
+    /** 对迁移后的中心沿用原址半径，单位为方块。 */
     public static float getCityRadius(ChunkCoord coord, IDimensionInfo provider) {
+        DistrictPlanner districts = DistrictPlanner.get(provider, provider.getProfile());
+        if (districts != null && districts.centers() != null) {
+            var site = districts.centers().at(coord);
+            if (site != null) return site.radius();
+        }
+        return originalRadius(coord, provider);
+    }
+
+    /** 静态原址半径计算，不能在网格加载时反查最终选址。 */
+    public static float originalRadius(ChunkCoord coord, IDimensionInfo provider) {
         PredefinedCity city = getPredefinedCity(provider.getWorld(), coord);
         if (city != null) {
             return city.getRadius();
@@ -275,13 +292,18 @@ public class City {
             } else {
                 styles.add(Pair.of(factor, getCityStyleForCityCenter(coord, provider)));
             }
+        } else if (districts != null && districts.centers() != null) {
+            // 缺少分区风格时仍按最终位置和原半径抽取普通城市风格。
+            districts.centers().collect(coord, (site, distance, weight) -> styles.add(Pair.of(weight,
+                    weight < profile.CITY_STYLE_THRESHOLD ? profile.CITY_STYLE_ALTERNATIVE
+                            : getCityStyleForCityCenter(site.pos(), provider))));
         } else {
             int offset = (profile.CITY_MAXRADIUS + 15) / 16;
             for (int cx = chunkX - offset; cx <= chunkX + offset; cx++) {
                 for (int cz = chunkZ - offset; cz <= chunkZ + offset; cz++) {
                     ChunkCoord c = new ChunkCoord(provider.getType(), cx, cz);
-                    if (isCityCenter(c, provider)) {
-                        float radius = getCityRadius(c, provider);
+                    if (isOriginalCenter(c, provider)) {
+                        float radius = originalRadius(c, provider);
                         float sqdist = (cx * 16 - (chunkX << 4)) * (cx * 16 - (chunkX << 4)) + (cz * 16 - (chunkZ << 4)) * (cz * 16 - (chunkZ << 4));
                         if (sqdist < radius * radius) {
                             float dist = (float) Math.sqrt(sqdist);
@@ -311,9 +333,16 @@ public class City {
         return AssetRegistries.CITYSTYLES.get(provider.getWorld(), cityStyleName);
     }
 
-    /** 复用原半径遍历，保持原先的坐标顺序和浮点累加，避免改变建城阈值和楼层。 */
+    /** 迁移与原版分别按固定顺序累加，分区和建城判定共享同一批中心。 */
     public static float collectCenters(ChunkCoord coord, IDimensionInfo provider, LostCityProfile profile,
                                        DistrictRules.Accumulator accumulator) {
+        DistrictPlanner districts = DistrictPlanner.get(provider, profile);
+        if (districts != null && districts.centers() != null) {
+            // 主导中心、距离和半径同时取自最终选址。
+            LocalCityCenters.Visitor visitor = accumulator == null ? null : (site, distance, weight) ->
+                    accumulator.accept(site.pos().chunkX(), site.pos().chunkZ(), site.radius(), distance, weight);
+            return districts.centers().collect(coord, visitor);
+        }
         ResourceKey<Level> type = provider.getType();
         int chunkX = coord.chunkX();
         int chunkZ = coord.chunkZ();
@@ -324,10 +353,10 @@ public class City {
             for (int cz = chunkZ - offset; cz <= chunkZ + offset; cz++) {
                 ChunkCoord c = new ChunkCoord(type, cx, cz);
                 // 球内外预设不能互相贡献影响力。
-                if (BuildingInfo.getProfile(c, provider) != profile || !isCityCenter(c, provider)) {
+                if (BuildingInfo.getProfile(c, provider) != profile || !isOriginalCenter(c, provider)) {
                     continue;
                 }
-                float radius = getCityRadius(c, provider);
+                float radius = originalRadius(c, provider);
                 // 相对坐标换算为格，负坐标与正坐标使用相同距离。
                 int dx = (cx - chunkX) * 16;
                 int dz = (cz - chunkZ) * 16;

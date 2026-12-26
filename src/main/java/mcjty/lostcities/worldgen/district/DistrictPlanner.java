@@ -28,6 +28,8 @@ public final class DistrictPlanner {
     private final IDimensionInfo owner;
     private final DistrictRules rules;
     private final SpecialPlanner special;
+    private final LocalCityCenters centers;
+    private final Cache<ChunkCoord, Boolean> reductions;
     private final Map<String, Set<String>> traits = new HashMap<>();
 
     /** 每个区块只归属一个园区，半径单位为方块，中心单位为区块。 */
@@ -68,6 +70,13 @@ public final class DistrictPlanner {
         this.owner = owner;
         this.id = id;
         rules = config.rules(owner.getSeed());
+        // 限定默认启用范围，未选择 AfterFall 城市的其他数据包继续使用原来的中心与分区。
+        boolean metro = id.toString().equals("afterfall:metro") && config.dimension().toString().equals("afterfall:city");
+        centers = config.relocateCenters().orElse(metro) ? LocalCityCenters.create(owner, config) : null;
+        reductions = config.reduceFragments().orElse(metro) ? CacheBuilder.newBuilder().maximumSize(16384).build() : null;
+        if (config.relocateCenters().orElse(metro) && centers == null) {
+            LostCities.LOGGER.warn("Keeping original city centers for {} because the terrain or radius is unsupported", id);
+        }
         // 迁移中的资源允许共存，旧扇区不会叠加到独立工业园上。
         if (config.specialZones().isPresent() && config.industrial().isPresent()) {
             LostCities.LOGGER.info("District profile {} uses specialZones, ignoring V1 industrial sectors", id);
@@ -103,7 +112,12 @@ public final class DistrictPlanner {
         }
     }
 
-    /** 只缓存纯中心统计，避免将地形或建筑回调置于缓存锁内。 */
+    /** 关闭迁移时返回空，城市合力、后备风格与 API 统一选择原有路径。 */
+    public LocalCityCenters centers() {
+        return centers;
+    }
+
+    /** 缓存迁移后的中心统计，避免将地形或建筑回调置于缓存锁内。 */
     public Sample sample(ChunkCoord coord) {
         Sample cached = geometry.getIfPresent(coord);
         if (cached != null) {
@@ -173,7 +187,7 @@ public final class DistrictPlanner {
     }
 
     /** 原始建城判定仍由 LC 执行，预设建筑和指定风格的中心不接管。 */
-    public Zone zone(ChunkCoord coord) {
+    private Zone rawZone(ChunkCoord coord) {
         if (area(coord) != null) return null;
         Sample sample = sample(coord);
         if (sample.count() == 0 || !BuildingInfo.isCityRaw(coord, owner, owner.getProfile())
@@ -185,6 +199,33 @@ public final class DistrictPlanner {
             return null;
         }
         return sample.zone();
+    }
+
+    /** 只扩展可建内城区，遇到有效中心或已知大街区即可保留整个相连片区。 */
+    private DistrictFragments.Cell innerCell(int x, int z) {
+        ChunkCoord pos = new ChunkCoord(owner.getType(), x, z);
+        Sample s = sample(pos);
+        // 先按几何分区排除外圈，避免对无关邻区触发高度和园区规划。
+        if (s.zone() == null || !s.zone().protectedArea()) return DistrictFragments.Cell.OUTSIDE;
+        if (Boolean.FALSE.equals(reductions.getIfPresent(pos))) return DistrictFragments.Cell.PROTECTED;
+        if (rawZone(pos) == null) return DistrictFragments.Cell.OUTSIDE;
+        return s.distance() == 0 ? DistrictFragments.Cell.PROTECTED : DistrictFragments.Cell.INNER;
+    }
+
+    /** 已完成资格筛选后统一降级，保留原有城市合力、路网和特殊园区归属。 */
+    public Zone zone(ChunkCoord coord) {
+        Zone raw = rawZone(coord);
+        if (reductions == null || raw == null || !raw.protectedArea()) return raw;
+        Boolean reduce = reductions.getIfPresent(coord);
+        if (reduce == null) {
+            // 不在加载锁内访问邻区。并发冷算只写入相同的原始连通片结论。
+            var component = new DistrictFragments(coord.chunkX(), coord.chunkZ(), this::innerCell);
+            reduce = component.reduce();
+            for (var point : component.visited()) {
+                reductions.put(new ChunkCoord(owner.getType(), point.x(), point.z()), reduce);
+            }
+        }
+        return reduce ? Zone.RESIDENTIAL : raw;
     }
 
     /** 标签重叠时按名称升序取第一组，单个维度只报告一次。 */
@@ -226,7 +267,7 @@ public final class DistrictPlanner {
         if (!industrialStyles.contains(source.getId())) {
             return false;
         }
-        Zone zone = sample(coord).zone();
+        Zone zone = reductions == null ? sample(coord).zone() : zone(coord);
         return zone != null && zone.protectedArea();
     }
 }

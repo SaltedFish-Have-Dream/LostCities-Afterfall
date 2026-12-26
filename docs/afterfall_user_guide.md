@@ -1,6 +1,6 @@
 # Lost Cities · AfterFall 新增功能使用说明
 
-适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.21`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。路网 V4.5、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
+适用版本为 Minecraft 1.20.1、Forge、Java 17，LC 分支版本为 `1.20-7.5.13-afterfall.22`。下文数值取自 AfterFall 城市维度配置，其他整合包可自行调整。城市规划 V5.1、路网 V4.5、特殊园区 V2.1 和建筑放置 V1.2.1 分别独立编号。
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
@@ -63,7 +63,13 @@
 
 当前 `cityMinHeight` 和 `cityMaxHeight` 都是 67，使用 LC 的地形采样高度。`lostcity.groundLevel = 66` 控制城市基准地面。不要拿玩家当前位置的 Y 值直接判断区块能否生成。
 
-`worldstyles/city.json` 的 `citybiomemultipliers` 将 `#afterfall:city_excluded` 的倍率设为 0。名单在 `kubejs/data/afterfall/tags/worldgen/biome/city_excluded.json`。它过滤受影响的区块，中心仍有可能落在崎岖地区，河谷也可能留下零散建筑。地形感知城镇分级和乡村区尚未实装。
+`worldstyles/city.json` 的 `citybiomemultipliers` 将 `#afterfall:city_excluded` 的倍率设为 0。名单在 `kubejs/data/afterfall/tags/worldgen/biome/city_excluded.json`。迁移后的落点仍需满足高度和群系条件。
+
+### 局部迁移与小片区降级
+
+从 afterfall.22 起，城市维度的 `afterfall:metro` 默认启用 [V5.0 局部迁移和 V5.1 碎片治理](afterfall_city_planning_v5.md)。两个布尔开关都在分区数据包 `districtprofiles/metro.json` 顶层。设置 `relocateCenters` 为 `false` 保留原址，设置 `reduceFragments` 为 `false` 关闭孤立片区降级。更改后重启，使用同种子的新世界验收。
+
+普通中心最多移动 8 区块，保留原半径。附近没有合格地形时仍沿用原址。核心区与高密度区合并判断连通性，只有不足 16 区块、没有完整 3×3 地块、也没有有效中心的片区才改用住宅分区。山地水域不会补楼。用 `/lostcities debug` 查看主导中心原址、新址及降级原因。旧建筑不会重建，原世界边缘可能出现接缝。
 
 ### 调整分区和郊区形状
 

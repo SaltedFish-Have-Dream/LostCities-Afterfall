@@ -157,6 +157,17 @@ public class CommandDebug implements Command<CommandSourceStack> {
                         s.base() == null ? "-" : s.base().label, zone != null && s.suppressed(), planner.climate(coord),
                         City.getCityStyle(coord, dimInfo, info.profile).getName(), info.getCityStyle().getName(), finalContent);
                 details += "\n区域 " + planner.zoneId(coord) + " · 特质 " + planner.traits(coord);
+                // 调试可直接核对原址、新址及降级前后的用途，不参与选址决策。
+                if (s.count() > 0 && planner.centers() != null) {
+                    var site = planner.centers().at(new ChunkCoord(coord.dimension(), s.cx(), s.cz()));
+                    if (site != null) {
+                        details += "\n主导中心原址 (" + site.origin().chunkX() + "," + site.origin().chunkZ()
+                                + ") → (" + s.cx() + "," + s.cz() + ")";
+                    }
+                }
+                if (zone != null && zone != s.zone()) {
+                    details += " · 小片区无有效中心及 3×3 地块，" + s.zone().label + " → " + zone.label;
+                }
                 if (area != null) {
                     details += " · 园区中心 (" + area.center().chunkX() + "," + area.center().chunkZ()
                             + ") · 基础半径 " + area.radius() + " 格 · 城外独立选址";
