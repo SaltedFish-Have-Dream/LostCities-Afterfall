@@ -67,6 +67,11 @@ public final class CommandStats {
             Statistics.PaletteStats palettes = report.palettes();
             send(source, "部件铺设 %d  独立调色板 %d  各层编译 %d  新建权重表 %d",
                     palettes.parts(), palettes.standalone(), palettes.compiled(), palettes.expanded());
+            Statistics.AdjacencyStats adjacency = report.adjacency();
+            send(source, "单格修正 %d  复用区块 %d  内圈 %d  省略空气回调 %d",
+                    adjacency.writes(), adjacency.reused(), adjacency.interior(), adjacency.air());
+            send(source, "邻接回调 %d  状态变化 %d  跨块回写 %d",
+                    adjacency.callbacks(), adjacency.changed(), adjacency.crossWrites());
             if (!report.details().isEmpty()) {
                 send(source, "详细窗口分位数为估计值，阶段有重叠。");
                 for (Statistics.Timing timing : report.details()) {

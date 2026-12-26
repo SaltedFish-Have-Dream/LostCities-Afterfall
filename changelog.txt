@@ -1,3 +1,6 @@
+1.20-7.5.13-afterfall.29:
+- Reduced repeated chunk lookups and neighbor checks during block placement. Detailed /lostcities stats now counts shape callbacks and cross-chunk updates.
+
 1.20-7.5.13-afterfall.28:
 - New chunks skip boundary sections that cannot contain vines and reuse self-contained part palettes and weighted block tables.
 - Detailed /lostcities stats now separates boundary vine checks and part palette preparation from the surrounding generation work.

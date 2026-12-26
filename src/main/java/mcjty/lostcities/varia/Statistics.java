@@ -34,10 +34,14 @@ public final class Statistics {
     /** 铺设次数、独立部件次数，以及采样期间所有实际编译和展开次数。 */
     public record PaletteStats(long parts, long standalone, long compiled, long expanded) {}
 
+    /** 只统计单格放置的水平邻接，范围填充和楼梯额外查询不在内。 */
+    public record AdjacencyStats(long writes, long reused, long interior, long air, long callbacks,
+                                 long changed, long crossWrites) {}
+
     /** 命令线程只读取不可变快照，避免在生成锁内拼接消息。 */
     public record Report(Timing recent, long failures, boolean recording, List<Timing> details, long errors,
                          long elapsed, long commits, long sections, long attempts, long retries,
-                         long bytes, long measured, VineStats vines, PaletteStats palettes) {}
+                         long bytes, long measured, VineStats vines, PaletteStats palettes, AdjacencyStats adjacency) {}
 
     /** 仅在管理员开启详细采样后查询 JVM 计数器，不修改全局监控设置。 */
     private static final class Allocation {
@@ -75,6 +79,7 @@ public final class Statistics {
         private int retries;
         private int vineQueries, vineReads, vinesRemoved;
         private int parts, standalone, compiled, expanded;
+        private int writes, reused, interior, air, callbacks, changed, crossWrites;
 
         /** 记录生命周期锁及必要的维度刷新耗时。 */
         private Sample(Window window, long entry, long acquired) {
@@ -128,6 +133,33 @@ public final class Statistics {
             expanded++;
         }
 
+        /** 每次单格修正只计一次，复用区块和内圈读取两种路径可重叠。 */
+        public void corrected(boolean reusedChunk, boolean inside) {
+            writes++;
+            if (reusedChunk) reused++;
+            if (inside) interior++;
+        }
+
+        /** 只计被省略的普通空气回调，不含梯子。 */
+        public void skippedAir() {
+            air++;
+        }
+
+        /** 实际执行的形状回调，包括回调抛出异常的情况。 */
+        public void shapeCallback() {
+            callbacks++;
+        }
+
+        /** 邻居返回不同状态，即使尚未达到跨区块回写条件也计数。 */
+        public void shapeChanged() {
+            changed++;
+        }
+
+        /** 记录向 FULL 邻块发起的世界写入。 */
+        public void crossWrite() {
+            crossWrites++;
+        }
+
         /** 只在实际消耗一次组合楼选址预算时累加。 */
         public void attempt() {
             attempts++;
@@ -146,6 +178,7 @@ public final class Statistics {
         long elapsed, errors, commits, sections, attempts, retries, bytes, measured;
         long vineQueries, vineReads, vinesRemoved;
         long parts, standalone, compiled, expanded;
+        long writes, reused, interior, air, callbacks, changed, crossWrites;
 
         /** 初始化各阶段的累积器。 */
         Window() {
@@ -242,6 +275,13 @@ public final class Statistics {
             active.standalone += sample.standalone;
             active.compiled += sample.compiled;
             active.expanded += sample.expanded;
+            active.writes += sample.writes;
+            active.reused += sample.reused;
+            active.interior += sample.interior;
+            active.air += sample.air;
+            active.callbacks += sample.callbacks;
+            active.changed += sample.changed;
+            active.crossWrites += sample.crossWrites;
             if (sample.allocated >= 0 && allocated >= sample.allocated) {
                 active.bytes += allocated - sample.allocated;
                 active.measured++;
@@ -279,7 +319,7 @@ public final class Statistics {
     public synchronized Report report() {
         Timing latest = recentTiming();
         if (last == null) return new Report(latest, failures, false, List.of(), 0, 0, 0, 0, 0, 0, 0, 0,
-                new VineStats(0, 0, 0), new PaletteStats(0, 0, 0, 0));
+                new VineStats(0, 0, 0), new PaletteStats(0, 0, 0, 0), new AdjacencyStats(0, 0, 0, 0, 0, 0, 0));
         List<Timing> details = new ArrayList<>();
         for (Phase phase : PHASES) {
             Histogram h = last.times[phase.ordinal()];
@@ -289,6 +329,7 @@ public final class Statistics {
         return new Report(latest, failures, active != null, List.copyOf(details), last.errors, elapsed,
                 last.commits, last.sections, last.attempts, last.retries, last.bytes, last.measured,
                 new VineStats(last.vineQueries, last.vineReads, last.vinesRemoved),
-                new PaletteStats(last.parts, last.standalone, last.compiled, last.expanded));
+                new PaletteStats(last.parts, last.standalone, last.compiled, last.expanded),
+                new AdjacencyStats(last.writes, last.reused, last.interior, last.air, last.callbacks, last.changed, last.crossWrites));
     }
 }

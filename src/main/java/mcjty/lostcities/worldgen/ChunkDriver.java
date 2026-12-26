@@ -4,6 +4,7 @@ import mcjty.lostcities.editor.ChunkPartData;
 import mcjty.lostcities.varia.Statistics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
@@ -85,19 +86,25 @@ public class ChunkDriver {
         }
     }
 
+    /** 结构空位等返回空引用时保留原格子。 */
     private void setBlock(BlockPos p, BlockState state) {
         if (state != null) {
             cache.put(p, state);
         }
     }
 
-    // This version of getBlock() is less optimal but it will work for different chunks
+    /** 跨区块直接读取世界，不能把邻块数据写入本块的同名局部坐标。 */
     private BlockState getBlockSafe(BlockPos p) {
         return isThisChunk(p) ? getBlock(p) : region.getBlockState(p);
     }
 
+    /** 读取本区块，未命中时回填状态及临时高度。 */
     private BlockState getBlock(BlockPos p) {
-        BlockState state = cache.get(p);
+        return readLocal(p, cache.get(p));
+    }
+
+    /** 内部四邻与普通查询共用回填规则，未缓存和显式空气必须区分。 */
+    private BlockState readLocal(BlockPos p, @Nullable BlockState state) {
         if (state == null) {
             state = region.getBlockState(p);
             cache.put(p, state);
@@ -180,29 +187,43 @@ public class ChunkDriver {
         cache.putRange(x + (primer.getPos().x << 4), z + (primer.getPos().z << 4), y, y2-1, Blocks.AIR.defaultBlockState(), test);
     }
 
+    /** 使用算术右移，使负坐标也按区块边界向下取整。 */
     private boolean isThisChunk(BlockPos pos) {
         int px = pos.getX() >> 4;
         int pz = pos.getZ() >> 4;
         return px == cx && pz == cz;
     }
 
-    private BlockState updateAdjacent(BlockState state, Direction direction, BlockPos pos, ChunkAccess thisChunk) {
-        BlockState adjacent = getBlockSafe(pos);
+    /** 每个方向在前一个回调结束后才读邻格。负区段索引表示仍需做完整边界判断。 */
+    private BlockState updateAdjacent(BlockState state, Direction direction, BlockPos pos, ChunkAccess thisChunk,
+                                      int section, int slot) {
+        BlockState adjacent = section < 0 ? getBlockSafe(pos) : readLocal(pos, cache.get(section, slot));
+        Statistics.Sample sample = cache.sample;
+        // 只省略原版普通空气自身无副作用的回调，不依据正在放置的方块或 isAir() 推断。
+        if (adjacent == cache.plainAir) {
+            if (sample != null) sample.skippedAir();
+            return adjacent;
+        }
         if (adjacent.getBlock() instanceof LadderBlock) {
             return adjacent;
         }
-        BlockState newAdjacent = null;
+        if (sample != null) sample.shapeCallback();
+        BlockState newAdjacent;
         try {
+            // 回调仍收到原方向和不可变来源坐标，模组方块可能保留该坐标或安排流体更新。
             newAdjacent = adjacent.updateShape(direction, state, region, pos, pos.relative(direction));
         } catch (Exception e) {
-            // We got an exception. For example for beehives there can potentially be a problem so in this case we just ignore it
+            // 沿用旧版容错行为，异常时本方向继续使用原邻格。
             return adjacent;
         }
         if (newAdjacent != adjacent) {
+            if (sample != null) sample.shapeChanged();
+            // 区块代理与实际区块可能不同，仍按引用判断，跨块只回写 FULL。
             ChunkAccess chunk = region.getChunk(pos);
             if (chunk == thisChunk) {
                 setBlock(pos, newAdjacent);
             } else if (chunk.getStatus().isOrAfter(ChunkStatus.FULL)) {
+                if (sample != null) sample.crossWrite();
                 region.setBlock(pos, newAdjacent, Block.UPDATE_CLIENTS);
             }
         }
@@ -264,16 +285,32 @@ public class ChunkDriver {
         return !Block.isExceptionForConnection(state);
     }
 
+    /** 依次更新西、东、北、南的邻格，再据更新结果修正当前方块的形状。 */
     private BlockState correct(BlockState state) {
         int cx = current.getX();
         int cy = current.getY();
         int cz = current.getZ();
 
-        ChunkAccess thisChunk = region.getChunk(cx >> 4, cz >> 4);
-        BlockState westState = updateAdjacent(state, Direction.EAST, pos.set(cx - 1, cy, cz), thisChunk);
-        BlockState eastState = updateAdjacent(state, Direction.WEST, pos.set(cx + 1, cy, cz), thisChunk);
-        BlockState northState = updateAdjacent(state, Direction.SOUTH, pos.set(cx, cy, cz - 1), thisChunk);
-        BlockState southState = updateAdjacent(state, Direction.NORTH, pos.set(cx, cy, cz + 1), thisChunk);
+        boolean local = isThisChunk(current);
+        // 原生生成区域从固定区块列表读取。首次确认绑定引用后才可复用，越界和其他访问器照旧查询。
+        boolean reuse = local && cache.verifiedPrimer;
+        ChunkAccess thisChunk = reuse ? primer : region.getChunk(cx >> 4, cz >> 4);
+        if (!reuse && local && region.getClass() == WorldGenRegion.class && thisChunk == primer) {
+            cache.verifiedPrimer = true;
+        }
+
+        // 仅内圈四邻全部属于当前区块。共享 Y 区段号和中心索引，不能预取四个邻格的状态。
+        int x = cx & 15;
+        int z = cz & 15;
+        boolean interior = local && x > 0 && x < 15 && z > 0 && z < 15;
+        int section = interior ? cache.sectionIndex(cy) : -1;
+        int slot = SectionCache.slot(cx, cy, cz);
+        if (cache.sample != null) cache.sample.corrected(reuse, interior);
+        // 区段按 X、Y、Z 排列，X 方向步长 256，Z 方向步长 1。边界路径不使用偏移索引。
+        BlockState westState = updateAdjacent(state, Direction.EAST, pos.set(cx - 1, cy, cz), thisChunk, section, slot - 256);
+        BlockState eastState = updateAdjacent(state, Direction.WEST, pos.set(cx + 1, cy, cz), thisChunk, section, slot + 256);
+        BlockState northState = updateAdjacent(state, Direction.SOUTH, pos.set(cx, cy, cz - 1), thisChunk, section, slot - 1);
+        BlockState southState = updateAdjacent(state, Direction.NORTH, pos.set(cx, cy, cz + 1), thisChunk, section, slot + 1);
 
         if (state.getBlock() instanceof CrossCollisionBlock) {
             state = state.setValue(CrossCollisionBlock.WEST, canAttach(westState));
@@ -426,6 +463,10 @@ public class ChunkDriver {
 
     /** 当前区块的写入缓冲，未分配的区段等价于所有槽均为空引用。 */
     private static final class SectionCache {
+        // 随写入批次释放，线程复用的驱动器不会跨世界保留采样窗口或绑定验证结果。
+        private final Statistics.Sample sample = GenerationContext.sample();
+        private final BlockState plainAir;
+        private boolean verifiedPrimer;
         private final int minY;
         private final int cx;
         private final int cz;
@@ -435,6 +476,9 @@ public class ChunkDriver {
 
         /** 仅创建区段索引和高度图，地表附近的操作无需分配整座世界高度。 */
         private SectionCache(LevelAccessor level, int cx, int cz) {
+            // 只对标准生成区域的原版空气实例启用，派生空气和自定义世界保留回调。
+            plainAir = level.getClass() == WorldGenRegion.class && Blocks.AIR.getClass() == AirBlock.class
+                    ? Blocks.AIR.defaultBlockState() : null;
             minY = level.getMinBuildHeight();
             this.cx = cx;
             this.cz = cz;
@@ -501,10 +545,10 @@ public class ChunkDriver {
 
         /** 写入单格或回填一次世界读取，维护列顶高度。 */
         private void put(BlockPos pos, BlockState state) {
-            int sectionIdx = (pos.getY() - minY) / SECTION_HEIGHT;
+            int sectionIdx = sectionIndex(pos.getY());
             int px = pos.getX() & 0xf;
             int pz = pos.getZ() & 0xf;
-            int idx = (px << 8) + ((pos.getY() & 0xf) << 4) + pz;
+            int idx = slot(px, pos.getY(), pz);
             S section = writable(sectionIdx);
             if (section.section[idx] == state) {
                 return;
@@ -540,11 +584,25 @@ public class ChunkDriver {
             }
         }
 
-        /** 返回空引用表示尚未读取，由调用方决定是否查询世界。 */
+        /** 从世界最低方块高度起算区段号，与范围写入的划分一致。 */
+        private int sectionIndex(int y) {
+            return (y - minY) / SECTION_HEIGHT;
+        }
+
+        /** 绝对坐标低四位即区段内坐标，X、Y、Z 分别占高、中、低四位。 */
+        private static int slot(int x, int y, int z) {
+            return ((x & 15) << 8) | ((y & 15) << 4) | (z & 15);
+        }
+
+        /** 按绝对坐标读取本区块的缓冲。 */
         @Nullable
         private BlockState get(BlockPos pos) {
-            int sectionIdx = (pos.getY() - minY) / SECTION_HEIGHT;
-            int idx = ((pos.getX() & 0xf) << 8) + ((pos.getY() & 0xf) << 4) + ((pos.getZ() & 0xf));
+            return get(sectionIndex(pos.getY()), slot(pos.getX(), pos.getY(), pos.getZ()));
+        }
+
+        /** 返回空引用表示尚未读取。每次重新取当前区段，前一方向的回填可能刚创建它。 */
+        @Nullable
+        private BlockState get(int sectionIdx, int idx) {
             S section = cache[sectionIdx];
             return section == null ? null : section.section[idx];
         }
